@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import {
   CalendarDays,
+  Clock,
   IndianRupee,
   Users,
   ScanLine,
@@ -24,6 +25,7 @@ interface BarberShellProps {
 
 const NAV_ITEMS = [
   { href: "/barber", label: "Calendar", icon: CalendarDays },
+  { href: "/barber/slots", label: "Slots", icon: Clock },
   { href: "/barber/sales", label: "Sales", icon: IndianRupee },
   { href: "/barber/customers", label: "Customers", icon: Users },
   { href: "/barber/scan", label: "Scan", icon: ScanLine },
@@ -120,7 +122,7 @@ export function BarberShell({ barber, children }: BarberShellProps) {
       </div>
 
       {/* Floating Dark Pill Mobile Bottom Nav */}
-      <nav className="fixed bottom-4 left-1/2 z-40 w-[calc(100%-2rem)] max-w-sm -translate-x-1/2 md:hidden">
+      <nav className="fixed bottom-4 left-1/2 z-40 w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 md:hidden">
         <div className="flex items-center justify-between rounded-full bg-[#141416] p-1.5 shadow-[0_14px_34px_rgba(20,20,22,0.32)]">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;

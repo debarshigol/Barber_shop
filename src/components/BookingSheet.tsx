@@ -435,6 +435,10 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
                           <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#FF7426]" />
                           Loading slots...
                         </div>
+                      ) : computedSlots.length === 0 ? (
+                        <div className="mt-3 rounded-2xl bg-[#F6F6F7] px-4 py-4 text-center text-xs font-semibold text-[#8A8D93]">
+                          No slots available on this date
+                        </div>
                       ) : (
                         <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1">
                           {computedSlots.map((slot) => {

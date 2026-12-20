@@ -10,7 +10,13 @@ import {
   setCustomerSessionCookie,
 } from "@/lib/auth";
 import { generateBookingCode } from "@/lib/format";
-import { getBookedSlotSet, isSlotInPast } from "@/lib/slots";
+import {
+  generateTimeSlots,
+  isTimeBooked,
+  isSlotInPast,
+  parseBarberSlotSchedule,
+  resolveScheduleTimes,
+} from "@/lib/slots";
 import { dispatchBookingWhatsAppNotifications } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
@@ -148,11 +154,19 @@ export async function POST(request: Request) {
 
     const data = parsed.data;
 
-    // 1. Validate barber & selected services
-    const [barber, settings, existingDayBookings] = await Promise.all([
+    // 1. Validate barber, schedule override, & selected services
+    const [barber, dailyOverride, settings, existingDayBookings] = await Promise.all([
       prisma.barber.findUnique({
         where: { id: data.barberId },
         include: { services: true },
+      }),
+      prisma.barberDailySchedule.findUnique({
+        where: {
+          barberId_date: {
+            barberId: data.barberId,
+            date: data.appointmentDate,
+          },
+        },
       }),
       prisma.shopSettings.findUnique({ where: { id: "default" } }),
       prisma.booking.findMany({
@@ -199,10 +213,37 @@ export async function POST(request: Request) {
       );
     }
 
-    // 3. Check slot conflict
-    const slotInterval = settings?.slotMinutes || 30;
-    const bookedSet = getBookedSlotSet(existingDayBookings, slotInterval);
-    if (bookedSet.has(data.appointmentTime)) {
+    // 3. Validate against barber's configured schedule (date override -> barber default -> shop default)
+    let validSlots: string[];
+    if (dailyOverride) {
+      if (dailyOverride.isOff) {
+        return NextResponse.json(
+          { error: `${barber.name} is off on this date.` },
+          { status: 400 }
+        );
+      }
+      const parsed = parseBarberSlotSchedule(dailyOverride.slotsJson);
+      validSlots = parsed ? resolveScheduleTimes(parsed) : [];
+    } else {
+      const barberDefault = parseBarberSlotSchedule(barber.defaultSlotsJson);
+      validSlots = barberDefault
+        ? resolveScheduleTimes(barberDefault)
+        : generateTimeSlots(
+            settings?.openTime || "09:00",
+            settings?.closeTime || "21:00",
+            settings?.slotMinutes || 30
+          );
+    }
+
+    if (!validSlots.includes(data.appointmentTime)) {
+      return NextResponse.json(
+        { error: "Selected slot is outside this barber's schedule." },
+        { status: 400 }
+      );
+    }
+
+    // 4. Check slot conflict
+    if (isTimeBooked(data.appointmentTime, existingDayBookings)) {
       return NextResponse.json(
         { error: "That time slot was just booked. Please pick another time." },
         { status: 409 }

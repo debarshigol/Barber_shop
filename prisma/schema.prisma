@@ -46,13 +46,29 @@ model Barber {
   rating        Float           @default(4.9)
   isAvailable   Boolean         @default(true)
   phone         String          @default("")
-  loginEmail    String?         @unique
-  passwordHash  String          @default("")
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  loginEmail       String?         @unique
+  passwordHash     String          @default("")
+  defaultSlotsJson String          @default("")
+  createdAt        DateTime        @default(now())
+  updatedAt        DateTime        @updatedAt
 
-  services      BarberService[]
-  bookings      Booking[]
+  services         BarberService[]
+  bookings         Booking[]
+  dailySchedules   BarberDailySchedule[]
+}
+
+model BarberDailySchedule {
+  id        String   @id @default(cuid())
+  barberId  String
+  date      String
+  isOff     Boolean  @default(false)
+  slotsJson String   @default("")
+  updatedAt DateTime @updatedAt
+
+  barber    Barber   @relation(fields: [barberId], references: [id], onDelete: Cascade)
+
+  @@unique([barberId, date])
+  @@index([barberId, date])
 }
 
 model BarberService {

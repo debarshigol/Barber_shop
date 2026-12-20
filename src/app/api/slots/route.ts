@@ -1,6 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { generateTimeSlots, getBookedSlotSet, isSlotInPast } from "@/lib/slots";
+import {
+  generateTimeSlots,
+  isTimeBooked,
+  isSlotInPast,
+  parseBarberSlotSchedule,
+  resolveScheduleTimes,
+} from "@/lib/slots";
 
 export const dynamic = "force-dynamic";
 
@@ -22,7 +28,14 @@ export async function GET(request: Request) {
       );
     }
 
-    const [settings, existing] = await Promise.all([
+    const [barber, dailyOverride, settings, existing] = await Promise.all([
+      prisma.barber.findUnique({
+        where: { id: barberId },
+        select: { id: true, isAvailable: true, defaultSlotsJson: true },
+      }),
+      prisma.barberDailySchedule.findUnique({
+        where: { barberId_date: { barberId, date } },
+      }),
       prisma.shopSettings.findUnique({ where: { id: "default" } }),
       prisma.booking.findMany({
         where: {
@@ -42,12 +55,38 @@ export async function GET(request: Request) {
     const closeTime = settings?.closeTime || "21:00";
     const interval = settings?.slotMinutes || 30;
 
-    const allSlots = generateTimeSlots(openTime, closeTime, interval);
-    const bookedSet = getBookedSlotSet(existing, interval);
+    let allSlots: string[] = [];
+    let isOff = false;
+    let source: "DATE_OVERRIDE" | "BARBER_DEFAULT" | "SHOP_DEFAULT" = "SHOP_DEFAULT";
+
+    // Priority 1: Barber's specific daily override for this date
+    if (dailyOverride) {
+      source = "DATE_OVERRIDE";
+      if (dailyOverride.isOff) {
+        isOff = true;
+        allSlots = [];
+      } else {
+        const parsed = parseBarberSlotSchedule(dailyOverride.slotsJson);
+        allSlots = parsed ? resolveScheduleTimes(parsed) : [];
+      }
+    }
+    // Priority 2: Barber's own saved daily default schedule
+    else {
+      const barberDefault = parseBarberSlotSchedule(barber?.defaultSlotsJson);
+      if (barberDefault) {
+        source = "BARBER_DEFAULT";
+        allSlots = resolveScheduleTimes(barberDefault);
+      }
+      // Priority 3: Shop default working hours & interval
+      else {
+        source = "SHOP_DEFAULT";
+        allSlots = generateTimeSlots(openTime, closeTime, interval);
+      }
+    }
 
     const slots = allSlots.map((time) => {
       const isPast = isSlotInPast(date, time, tzOffsetMinutes);
-      const isBooked = bookedSet.has(time);
+      const isBooked = isTimeBooked(time, existing);
       return {
         time,
         isPast,
@@ -57,7 +96,7 @@ export async function GET(request: Request) {
     });
 
     return NextResponse.json(
-      { slots, openTime, closeTime, interval },
+      { slots, isOff, source, openTime, closeTime, interval },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
   } catch (err) {
