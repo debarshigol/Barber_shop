@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Search,
@@ -25,15 +25,49 @@ const CATEGORIES = ["All", "Haircut", "Fade", "Beard", "Shave", "Facial"];
 
 export function CustomerHomeClient({
   initialBarbers,
-  settings,
+  settings: initialSettings,
 }: CustomerHomeClientProps) {
+  const [barbers, setBarbers] = useState<BarberProfile[]>(initialBarbers);
+  const [settings, setSettings] = useState<ShopSettingsData>(initialSettings);
   const [selectedCategory, setSelectedCategory] = useState("All");
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [bookingBarber, setBookingBarber] = useState<BarberProfile | null>(null);
 
+  const refreshLatest = useCallback(async () => {
+    try {
+      const [bRes, sRes] = await Promise.all([
+        fetch("/api/barbers?all=true", { cache: "no-store" }),
+        fetch("/api/settings", { cache: "no-store" }),
+      ]);
+      if (bRes.ok) {
+        const bData = await bRes.json();
+        if (Array.isArray(bData.barbers)) {
+          const sorted = [...bData.barbers].sort(
+            (a: BarberProfile, b: BarberProfile) =>
+              Number(b.isAvailable) - Number(a.isAvailable)
+          );
+          setBarbers(sorted);
+        }
+      }
+      if (sRes.ok) {
+        const sData = await sRes.json();
+        if (sData.settings) setSettings(sData.settings);
+      }
+    } catch {
+      // keep existing state on offline/network glitch
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshLatest();
+    const onFocus = () => refreshLatest();
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
+  }, [refreshLatest]);
+
   const filteredBarbers = useMemo(() => {
-    return initialBarbers.filter((b) => {
+    return barbers.filter((b) => {
       if (onlyAvailable && !b.isAvailable) return false;
       const q = searchQuery.trim().toLowerCase();
       const matchesSearch =
@@ -51,10 +85,10 @@ export function CustomerHomeClient({
 
       return matchesSearch && matchesCat;
     });
-  }, [initialBarbers, searchQuery, selectedCategory, onlyAvailable]);
+  }, [barbers, searchQuery, selectedCategory, onlyAvailable]);
 
   const featuredBarber =
-    initialBarbers.find((b) => b.isAvailable) || initialBarbers[0];
+    barbers.find((b) => b.isAvailable) || barbers[0];
 
   return (
     <div className="min-h-screen bg-[#F6F6F7] pb-28 md:pb-14">

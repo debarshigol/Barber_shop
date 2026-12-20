@@ -3,6 +3,7 @@ import { CustomerHomeClient } from "@/components/CustomerHomeClient";
 import type { BarberProfile, ShopSettingsData } from "@/types";
 
 export const dynamic = "force-dynamic";
+export const revalidate = 0;
 
 export default async function HomePage() {
   const [barbersRaw, settingsRaw] = await Promise.all([

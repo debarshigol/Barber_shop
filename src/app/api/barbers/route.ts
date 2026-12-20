@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedOwner } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 const serviceInputSchema = z.object({
   name: z.string().min(2),
@@ -42,7 +45,10 @@ export async function GET(request: Request) {
       orderBy: { createdAt: "asc" },
     });
 
-    return NextResponse.json({ barbers });
+    return NextResponse.json(
+      { barbers },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     console.error("GET /api/barbers error:", err);
     return NextResponse.json({ error: "Failed to load barbers." }, { status: 500 });
@@ -91,6 +97,10 @@ export async function POST(request: Request) {
       },
       include: { services: true },
     });
+
+    revalidatePath("/");
+    revalidatePath("/admin");
+    revalidatePath("/admin/barbers");
 
     return NextResponse.json({ barber }, { status: 201 });
   } catch (err) {

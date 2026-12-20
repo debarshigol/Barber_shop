@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedOwner } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 const serviceInputSchema = z.object({
   id: z.string().optional(),
@@ -88,6 +91,10 @@ export async function PATCH(
       });
     });
 
+    revalidatePath("/");
+    revalidatePath("/admin");
+    revalidatePath("/admin/barbers");
+
     return NextResponse.json({ barber });
   } catch (err) {
     console.error("PATCH /api/barbers/[id] error:", err);
@@ -107,6 +114,9 @@ export async function DELETE(
 
     const { id } = await context.params;
     await prisma.barber.delete({ where: { id } });
+    revalidatePath("/");
+    revalidatePath("/admin");
+    revalidatePath("/admin/barbers");
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("DELETE /api/barbers/[id] error:", err);

@@ -55,7 +55,7 @@ export default function AdminBarbersPage() {
   async function loadBarbers() {
     setLoading(true);
     try {
-      const res = await fetch("/api/barbers?all=true");
+      const res = await fetch("/api/barbers?all=true", { cache: "no-store" });
       if (res.ok) {
         const data = await res.json();
         setBarbers(data.barbers || []);

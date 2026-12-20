@@ -88,9 +88,9 @@ export async function GET(request: Request) {
     }
     if (search) {
       where.OR = [
-        { customerName: { contains: search } },
-        { customerPhone: { contains: search } },
-        { bookingCode: { contains: search } },
+        { customerName: { contains: search, mode: "insensitive" } },
+        { customerPhone: { contains: search, mode: "insensitive" } },
+        { bookingCode: { contains: search, mode: "insensitive" } },
       ];
     }
 

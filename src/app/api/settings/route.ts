@@ -1,7 +1,10 @@
 import { NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedOwner } from "@/lib/auth";
+
+export const dynamic = "force-dynamic";
 
 const updateSettingsSchema = z.object({
   shopName: z.string().min(2).max(100).optional(),
@@ -87,6 +90,10 @@ export async function PATCH(request: Request) {
         ...parsed.data,
       },
     });
+
+    revalidatePath("/");
+    revalidatePath("/admin");
+    revalidatePath("/admin/settings");
 
     return NextResponse.json({ settings });
   } catch (err) {
