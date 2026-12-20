@@ -1,0 +1,115 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { prisma } from "@/lib/prisma";
+import { getAuthenticatedOwner } from "@/lib/auth";
+
+const serviceInputSchema = z.object({
+  id: z.string().optional(),
+  name: z.string().min(2),
+  price: z.coerce.number().int().min(1),
+  durationMin: z.coerce.number().int().min(10).max(240).default(30),
+  description: z.string().optional().default(""),
+});
+
+const updateBarberSchema = z.object({
+  name: z.string().min(2).optional(),
+  role: z.string().min(2).optional(),
+  specialty: z.string().optional(),
+  experienceYrs: z.coerce.number().int().min(0).max(50).optional(),
+  bio: z.string().optional(),
+  photoUrl: z.string().optional(),
+  basePrice: z.coerce.number().int().min(1).optional(),
+  rating: z.coerce.number().min(1).max(5).optional(),
+  isAvailable: z.boolean().optional(),
+  phone: z.string().optional(),
+  services: z.array(serviceInputSchema).min(1).optional(),
+});
+
+export async function GET(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  const { id } = await context.params;
+  const barber = await prisma.barber.findUnique({
+    where: { id },
+    include: { services: { orderBy: { price: "asc" } } },
+  });
+  if (!barber) {
+    return NextResponse.json({ error: "Barber not found." }, { status: 404 });
+  }
+  return NextResponse.json({ barber });
+}
+
+export async function PATCH(
+  request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const owner = await getAuthenticatedOwner();
+    if (!owner) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    const body = await request.json();
+    const parsed = updateBarberSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: "Invalid update payload", details: parsed.error.flatten() },
+        { status: 400 }
+      );
+    }
+
+    const { services, ...fields } = parsed.data;
+
+    const barber = await prisma.$transaction(async (tx) => {
+      if (services) {
+        await tx.barberService.deleteMany({ where: { barberId: id } });
+        await tx.barberService.createMany({
+          data: services.map((s) => ({
+            barberId: id,
+            name: s.name.trim(),
+            price: s.price,
+            durationMin: s.durationMin,
+            description: s.description?.trim() || "",
+          })),
+        });
+      }
+
+      return tx.barber.update({
+        where: { id },
+        data: {
+          ...fields,
+          basePrice:
+            fields.basePrice ??
+            (services ? Math.min(...services.map((s) => s.price)) : undefined),
+        },
+        include: { services: { orderBy: { price: "asc" } } },
+      });
+    });
+
+    return NextResponse.json({ barber });
+  } catch (err) {
+    console.error("PATCH /api/barbers/[id] error:", err);
+    return NextResponse.json({ error: "Failed to update barber." }, { status: 500 });
+  }
+}
+
+export async function DELETE(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const owner = await getAuthenticatedOwner();
+    if (!owner) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    const { id } = await context.params;
+    await prisma.barber.delete({ where: { id } });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error("DELETE /api/barbers/[id] error:", err);
+    return NextResponse.json({ error: "Failed to delete barber." }, { status: 500 });
+  }
+}

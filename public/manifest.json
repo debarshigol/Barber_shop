@@ -1,0 +1,16 @@
+{
+  "name": "Blade & Crown",
+  "short_name": "Blade & Crown",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F6F7",
+  "theme_color": "#FF7426",
+  "orientation": "portrait",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ]
+}

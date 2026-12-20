@@ -1,0 +1,131 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Owner {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String
+  createdAt    DateTime @default(now())
+}
+
+model ShopSettings {
+  id                    String   @id @default("default")
+  shopName              String   @default("Blade & Crown")
+  tagline               String   @default("Pro Barber Shop")
+  address               String   @default("14 Indiranagar 100ft Road, Bengaluru")
+  ownerWhatsapp         String   @default("+919876543210")
+  notifyOwnerCopy       Boolean  @default(false)
+  staffPin              String   @default("1234")
+  openTime              String   @default("09:00")
+  closeTime             String   @default("21:00")
+  slotMinutes           Int      @default(30)
+  partialDepositPercent Int      @default(30)
+  currency              String   @default("INR")
+  updatedAt             DateTime @updatedAt
+}
+
+model Barber {
+  id            String          @id @default(cuid())
+  name          String
+  role          String          @default("Master Barber")
+  specialty     String          @default("Haircut & Beard")
+  experienceYrs Int             @default(4)
+  bio           String          @default("")
+  photoUrl      String          @default("/images/barber-arjun.jpg")
+  basePrice     Int             @default(350)
+  rating        Float           @default(4.9)
+  isAvailable   Boolean         @default(true)
+  phone         String          @default("")
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  services      BarberService[]
+  bookings      Booking[]
+}
+
+model BarberService {
+  id          String  @id @default(cuid())
+  barberId    String
+  name        String
+  price       Int
+  durationMin Int     @default(30)
+  description String  @default("")
+
+  barber      Barber  @relation(fields: [barberId], references: [id], onDelete: Cascade)
+}
+
+model Booking {
+  id                String    @id @default(cuid())
+  bookingCode       String    @unique
+  qrToken           String    @unique @default(cuid())
+  barberId          String
+  customerName      String
+  customerPhone     String
+  customerEmail     String    @default("")
+  servicesJson      String
+  appointmentDate   String
+  appointmentTime   String
+  durationMin       Int       @default(30)
+  status            String    @default("CONFIRMED")
+  checkedInAt       DateTime?
+  startedAt         DateTime?
+  totalAmount       Int
+  paidAmount        Int       @default(0)
+  paymentType       String    @default("FULL")
+  paymentStatus     String    @default("UNPAID")
+  paymentMode       String    @default("UPI")
+  razorpayOrderId   String    @default("")
+  razorpayPaymentId String    @default("")
+  notes             String    @default("")
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  barber            Barber                 @relation(fields: [barberId], references: [id], onDelete: Cascade)
+  transactions      PaymentTransaction[]
+  whatsappLogs      WhatsAppNotification[]
+
+  @@index([appointmentDate])
+  @@index([barberId, appointmentDate])
+  @@index([customerPhone])
+}
+
+model PaymentTransaction {
+  id          String   @id @default(cuid())
+  bookingId   String
+  amount      Int
+  mode        String
+  kind        String
+  referenceId String   @default("")
+  paidAt      DateTime @default(now())
+
+  booking     Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+
+  @@index([paidAt])
+  @@index([mode])
+}
+
+model WhatsAppNotification {
+  id             String   @id @default(cuid())
+  bookingId      String?
+  recipientPhone String
+  recipientName  String   @default("Shop Owner")
+  recipientRole  String   @default("OWNER")
+  message        String
+  provider       String   @default("DEMO_LOG")
+  status         String   @default("SIMULATED")
+  waMeUrl        String   @default("")
+  errorMessage   String   @default("")
+  createdAt      DateTime @default(now())
+
+  booking        Booking? @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+}
