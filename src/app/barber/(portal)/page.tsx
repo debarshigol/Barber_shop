@@ -274,21 +274,18 @@ export default function BarberCalendarPage() {
         </div>
       </header>
 
-      {/* Hero Title (Matching Reference Screenshot) */}
+      {/* Hero Title */}
       <div>
-        <h1 className="text-3xl font-bold leading-tight tracking-tight text-[#141416] sm:text-4xl">
-          Schedule in Your
-          <span className="mt-1 flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={openOrToggleMonthPicker}
-              aria-label="Open full month calendar"
-              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#FF8B3D] to-[#F5B041] text-white shadow-sm transition-transform hover:scale-105"
-            >
-              <Calendar className="h-5 w-5" />
-            </button>
-            Calendar
-          </span>
+        <h1 className="flex items-center gap-2.5 text-3xl font-bold leading-tight tracking-tight text-[#141416] sm:text-4xl">
+          <button
+            type="button"
+            onClick={openOrToggleMonthPicker}
+            aria-label="Open full month calendar"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#FF8B3D] to-[#F5B041] text-white shadow-sm transition-transform hover:scale-105"
+          >
+            <Calendar className="h-5 w-5" />
+          </button>
+          Calendar
         </h1>
       </div>
 
