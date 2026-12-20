@@ -34,6 +34,7 @@ interface BookingSheetProps {
 
 interface SlotItem {
   time: string;
+  endTime?: string;
   available: boolean;
   isPast?: boolean;
   isBooked?: boolean;
@@ -457,7 +458,9 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
                                     : "bg-[#F6F6F7] text-[#141416] hover:bg-[#ECECEE]"
                                 }`}
                               >
-                                {formatTime12h(slot.time)}
+                                {slot.endTime
+                                  ? `${formatTime12h(slot.time)} – ${formatTime12h(slot.endTime)}`
+                                  : formatTime12h(slot.time)}
                               </button>
                             );
                           })}
@@ -539,7 +542,13 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
                   {formatDisplayDate(selectedDate)}
                 </span>
                 <span className="font-semibold text-[#8A8D93]">
-                  {selectedTime ? formatTime12h(selectedTime) : "Pick time"}
+                  {(() => {
+                    if (!selectedTime) return "Pick time";
+                    const sel = computedSlots.find((s) => s.time === selectedTime);
+                    return sel?.endTime
+                      ? `${formatTime12h(sel.time)} – ${formatTime12h(sel.endTime)}`
+                      : formatTime12h(selectedTime);
+                  })()}
                 </span>
               </div>
               <button

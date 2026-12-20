@@ -11,6 +11,7 @@ import {
   Clock,
 } from "lucide-react";
 import {
+  minutesToTime,
   timeToMinutes,
   type BarberSlotSchedule,
   type SlotBlock,
@@ -27,10 +28,9 @@ export default function BarberSlotsPage() {
   const [scope, setScope] = useState<"DEFAULT" | "DATE">("DEFAULT");
   const [selectedDate, setSelectedDate] = useState(todayISO);
 
-  // Builder inputs for adding a new slot block
+  // Start & End time inputs only
   const [draftStart, setDraftStart] = useState("10:00");
-  const [draftEnd, setDraftEnd] = useState("13:00");
-  const [draftCount, setDraftCount] = useState(5);
+  const [draftEnd, setDraftEnd] = useState("10:30");
 
   const [blocks, setBlocks] = useState<SlotBlock[]>([]);
   const [isOff, setIsOff] = useState(false);
@@ -84,16 +84,38 @@ export default function BarberSlotsPage() {
   function handleAddToSlot(e: React.FormEvent) {
     e.preventDefault();
     setError("");
-    if (timeToMinutes(draftEnd) <= timeToMinutes(draftStart)) {
+    const startMins = timeToMinutes(draftStart);
+    const endMins = timeToMinutes(draftEnd);
+    if (endMins <= startMins) {
       setError("End time must be after start time.");
       return;
     }
-    const count = Math.max(1, Math.min(48, Number(draftCount) || 1));
+
+    // Prevent overlapping or duplicate slot
+    const hasConflict = blocks.some((b) => {
+      const bStart = timeToMinutes(b.startTime);
+      const bEnd = timeToMinutes(b.endTime);
+      return startMins < bEnd && endMins > bStart;
+    });
+    if (hasConflict) {
+      setError("This timing overlaps with an already added slot.");
+      return;
+    }
+
     setBlocks((prev) =>
-      [...prev, { startTime: draftStart, endTime: draftEnd, slotCount: count }].sort(
+      [...prev, { startTime: draftStart, endTime: draftEnd, slotCount: 1 }].sort(
         (a, b) => a.startTime.localeCompare(b.startTime)
       )
     );
+
+    // Advance next draft timing smoothly for quick sequential entry
+    const duration = endMins - startMins;
+    const nextStart = endMins;
+    const nextEnd = Math.min(23 * 60 + 45, nextStart + duration);
+    if (nextEnd > nextStart) {
+      setDraftStart(minutesToTime(nextStart));
+      setDraftEnd(minutesToTime(nextEnd));
+    }
   }
 
   function removeBlock(idx: number) {
@@ -120,7 +142,7 @@ export default function BarberSlotsPage() {
           blocks: blocks.map((b) => ({
             startTime: b.startTime,
             endTime: b.endTime,
-            slotCount: Math.max(1, Number(b.slotCount) || 1),
+            slotCount: 1,
           })),
           customTimes: [],
           disabledTimes: [],
@@ -161,8 +183,6 @@ export default function BarberSlotsPage() {
       setSaving(false);
     }
   }
-
-  const totalSlotCount = blocks.reduce((sum, b) => sum + (b.slotCount || 0), 0);
 
   return (
     <div className="space-y-5">
@@ -266,15 +286,15 @@ export default function BarberSlotsPage() {
         <div className="space-y-4">
           {!isOff && (
             <>
-              {/* Timing Builder -> Add to Slots */}
+              {/* Start & End Time Builder */}
               <form
                 onSubmit={handleAddToSlot}
                 className="soft-card space-y-3.5 rounded-[28px] p-5"
               >
-                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-[#8A8D93]">
-                      From
+                      Start Time
                     </label>
                     <input
                       type="time"
@@ -286,7 +306,7 @@ export default function BarberSlotsPage() {
                   </div>
                   <div>
                     <label className="mb-1 block text-[11px] font-semibold text-[#8A8D93]">
-                      To
+                      End Time
                     </label>
                     <input
                       type="time"
@@ -296,20 +316,6 @@ export default function BarberSlotsPage() {
                       className="w-full rounded-2xl bg-[#F6F6F7] px-3.5 py-3 text-xs font-bold text-[#141416] focus:outline-none"
                     />
                   </div>
-                  <div className="col-span-2 sm:col-span-1">
-                    <label className="mb-1 block text-[11px] font-semibold text-[#8A8D93]">
-                      Total Slots
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      max={48}
-                      required
-                      value={draftCount}
-                      onChange={(e) => setDraftCount(Number(e.target.value))}
-                      className="w-full rounded-2xl bg-[#F6F6F7] px-3.5 py-3 text-xs font-bold text-[#FF7426] focus:outline-none"
-                    />
-                  </div>
                 </div>
 
                 <button
@@ -317,7 +323,7 @@ export default function BarberSlotsPage() {
                   className="flex w-full items-center justify-center gap-1.5 rounded-full bg-[#141416] py-3 text-xs font-bold text-white hover:bg-black"
                 >
                   <Plus className="h-4 w-4 text-[#FF7426]" />
-                  Add to Slots
+                  Add Slot
                 </button>
               </form>
 
@@ -328,7 +334,7 @@ export default function BarberSlotsPage() {
                     Added Slots
                   </span>
                   <span className="rounded-full bg-[#F6F6F7] px-3 py-1 text-xs font-bold text-[#141416]">
-                    {totalSlotCount} slots
+                    {blocks.length}
                   </span>
                 </div>
 
@@ -351,19 +357,14 @@ export default function BarberSlotsPage() {
                           </span>
                         </div>
 
-                        <div className="flex items-center gap-2.5">
-                          <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#FF7426]">
-                            {block.slotCount} slots
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => removeBlock(idx)}
-                            aria-label="Remove slot"
-                            className="flex h-7 w-7 items-center justify-center rounded-full bg-rose-50 text-rose-500"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => removeBlock(idx)}
+                          aria-label="Remove slot"
+                          className="flex h-7 w-7 items-center justify-center rounded-full bg-rose-50 text-rose-500"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
                       </div>
                     ))}
                   </div>
@@ -378,7 +379,7 @@ export default function BarberSlotsPage() {
             </p>
           )}
 
-          {/* Primary Save / Set as Default Action */}
+          {/* Set as Default / Save for Date */}
           {scope === "DEFAULT" ? (
             <button
               type="button"

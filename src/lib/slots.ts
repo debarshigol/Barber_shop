@@ -61,15 +61,67 @@ export function generateSlotsFromBlocks(blocks: SlotBlock[]): string[] {
   return Array.from(set).sort();
 }
 
-export function resolveScheduleTimes(schedule: BarberSlotSchedule): string[] {
-  const set = new Set<string>(generateSlotsFromBlocks(schedule.blocks || []));
-  for (const t of schedule.customTimes || []) {
-    if (/^\d{2}:\d{2}$/.test(t)) set.add(t);
-  }
+export interface ResolvedSlot {
+  time: string;    // "HH:mm" start
+  endTime: string; // "HH:mm" end
+}
+
+/**
+ * Resolves a barber's schedule into sorted { time, endTime } slots.
+ * Each explicit block (slotCount === 1) preserves its exact startTime -> endTime range
+ * (e.g. 10:00 - 10:30, 11:00 - 11:45). Multi-slot blocks remain backwards-compatible.
+ */
+export function resolveScheduleSlotRanges(
+  schedule: BarberSlotSchedule,
+  fallbackDurationMin = 30
+): ResolvedSlot[] {
+  const byStart = new Map<string, ResolvedSlot>();
   const disabled = new Set(schedule.disabledTimes || []);
-  return Array.from(set)
-    .filter((t) => !disabled.has(t))
-    .sort();
+
+  for (const block of schedule.blocks || []) {
+    const start = timeToMinutes(block.startTime);
+    const end = timeToMinutes(block.endTime);
+    const count = Math.max(1, Math.min(48, Math.floor(block.slotCount || 1)));
+    if (end <= start) continue;
+
+    if (count === 1) {
+      if (!disabled.has(block.startTime)) {
+        byStart.set(block.startTime, {
+          time: block.startTime,
+          endTime: block.endTime,
+        });
+      }
+    } else {
+      const span = end - start;
+      const step = span / count;
+      for (let i = 0; i < count; i++) {
+        const sMin = Math.floor(start + i * step);
+        const eMin = Math.floor(start + (i + 1) * step);
+        const sTime = minutesToTime(sMin);
+        const eTime = minutesToTime(Math.min(end, eMin));
+        if (sMin < end && !disabled.has(sTime)) {
+          byStart.set(sTime, { time: sTime, endTime: eTime });
+        }
+      }
+    }
+  }
+
+  for (const t of schedule.customTimes || []) {
+    if (/^\d{2}:\d{2}$/.test(t) && !disabled.has(t) && !byStart.has(t)) {
+      byStart.set(t, {
+        time: t,
+        endTime: minutesToTime(timeToMinutes(t) + fallbackDurationMin),
+      });
+    }
+  }
+
+  return Array.from(byStart.values()).sort((a, b) =>
+    a.time.localeCompare(b.time)
+  );
+}
+
+export function resolveScheduleTimes(schedule: BarberSlotSchedule): string[] {
+  return resolveScheduleSlotRanges(schedule).map((s) => s.time);
 }
 
 export function parseBarberSlotSchedule(raw?: string | null): BarberSlotSchedule | null {

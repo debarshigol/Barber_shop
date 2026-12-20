@@ -4,8 +4,11 @@ import {
   generateTimeSlots,
   isTimeBooked,
   isSlotInPast,
+  minutesToTime,
   parseBarberSlotSchedule,
-  resolveScheduleTimes,
+  resolveScheduleSlotRanges,
+  timeToMinutes,
+  type ResolvedSlot,
 } from "@/lib/slots";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +58,7 @@ export async function GET(request: Request) {
     const closeTime = settings?.closeTime || "21:00";
     const interval = settings?.slotMinutes || 30;
 
-    let allSlots: string[] = [];
+    let allSlots: ResolvedSlot[] = [];
     let isOff = false;
     let source: "DATE_OVERRIDE" | "BARBER_DEFAULT" | "SHOP_DEFAULT" = "SHOP_DEFAULT";
 
@@ -67,28 +70,32 @@ export async function GET(request: Request) {
         allSlots = [];
       } else {
         const parsed = parseBarberSlotSchedule(dailyOverride.slotsJson);
-        allSlots = parsed ? resolveScheduleTimes(parsed) : [];
+        allSlots = parsed ? resolveScheduleSlotRanges(parsed, interval) : [];
       }
     }
     // Priority 2: Barber's own saved daily default schedule
     else {
       const barberDefault = parseBarberSlotSchedule(barber?.defaultSlotsJson);
-      if (barberDefault) {
+      if (barberDefault && barberDefault.blocks.length > 0) {
         source = "BARBER_DEFAULT";
-        allSlots = resolveScheduleTimes(barberDefault);
+        allSlots = resolveScheduleSlotRanges(barberDefault, interval);
       }
       // Priority 3: Shop default working hours & interval
       else {
         source = "SHOP_DEFAULT";
-        allSlots = generateTimeSlots(openTime, closeTime, interval);
+        allSlots = generateTimeSlots(openTime, closeTime, interval).map((time) => ({
+          time,
+          endTime: minutesToTime(timeToMinutes(time) + interval),
+        }));
       }
     }
 
-    const slots = allSlots.map((time) => {
-      const isPast = isSlotInPast(date, time, tzOffsetMinutes);
-      const isBooked = isTimeBooked(time, existing);
+    const slots = allSlots.map((slot) => {
+      const isPast = isSlotInPast(date, slot.time, tzOffsetMinutes);
+      const isBooked = isTimeBooked(slot.time, existing);
       return {
-        time,
+        time: slot.time,
+        endTime: slot.endTime,
         isPast,
         isBooked,
         available: !isPast && !isBooked,

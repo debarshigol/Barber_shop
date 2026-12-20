@@ -15,7 +15,7 @@ export const dynamic = "force-dynamic";
 const slotBlockSchema = z.object({
   startTime: z.string().regex(/^\d{2}:\d{2}$/),
   endTime: z.string().regex(/^\d{2}:\d{2}$/),
-  slotCount: z.coerce.number().int().min(1).max(48),
+  slotCount: z.coerce.number().int().min(1).max(48).optional().default(1),
 });
 
 const saveSlotsSchema = z.object({
@@ -63,7 +63,11 @@ export async function GET(request: Request) {
     );
 
     const parsedDefault = parseBarberSlotSchedule(barber?.defaultSlotsJson);
-    const defaultSchedule = parsedDefault || shopDefault;
+    const defaultSchedule = parsedDefault || {
+      blocks: [],
+      customTimes: [],
+      disabledTimes: [],
+    };
     const parsedOverride = dailyOverride
       ? parseBarberSlotSchedule(dailyOverride.slotsJson)
       : null;
@@ -72,7 +76,9 @@ export async function GET(request: Request) {
       {
         hasCustomDefault: Boolean(parsedDefault),
         defaultSchedule,
-        resolvedDefaultTimes: resolveScheduleTimes(defaultSchedule),
+        resolvedDefaultTimes: parsedDefault
+          ? resolveScheduleTimes(parsedDefault)
+          : resolveScheduleTimes(shopDefault),
         dateOverride: dailyOverride
           ? {
               date: dailyOverride.date,
