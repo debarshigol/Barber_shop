@@ -31,21 +31,32 @@ export async function POST(request: Request) {
       );
     }
 
-    if (file.size > 5 * 1024 * 1024) {
+    if (file.size > 2 * 1024 * 1024) {
       return NextResponse.json(
-        { error: "Image must be smaller than 5MB." },
+        { error: "Image must be smaller than 2MB." },
         { status: 400 }
       );
     }
 
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
-    const filename = `barber-${Date.now()}-${crypto.randomBytes(4).toString("hex")}${ext}`;
-    const uploadsDir = path.join(process.cwd(), "public", "uploads");
-    await mkdir(uploadsDir, { recursive: true });
-    await writeFile(path.join(uploadsDir, filename), buffer);
 
-    return NextResponse.json({ url: `/uploads/${filename}` }, { status: 201 });
+    // On Vercel serverless (read-only filesystem), return an inline Data URL
+    if (process.env.VERCEL) {
+      const dataUrl = `data:${file.type};base64,${buffer.toString("base64")}`;
+      return NextResponse.json({ url: dataUrl }, { status: 201 });
+    }
+
+    try {
+      const filename = `barber-${Date.now()}-${crypto.randomBytes(4).toString("hex")}${ext}`;
+      const uploadsDir = path.join(process.cwd(), "public", "uploads");
+      await mkdir(uploadsDir, { recursive: true });
+      await writeFile(path.join(uploadsDir, filename), buffer);
+      return NextResponse.json({ url: `/uploads/${filename}` }, { status: 201 });
+    } catch {
+      const dataUrl = `data:${file.type};base64,${buffer.toString("base64")}`;
+      return NextResponse.json({ url: dataUrl }, { status: 201 });
+    }
   } catch (err) {
     console.error("Upload error:", err);
     return NextResponse.json({ error: "Failed to upload photo." }, { status: 500 });
