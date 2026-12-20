@@ -4,15 +4,14 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Plus,
   X,
-  Save,
-  Clock,
   CheckCircle2,
   RotateCcw,
   Loader2,
   Calendar,
+  Clock,
 } from "lucide-react";
 import {
-  generateSlotsFromBlocks,
+  timeToMinutes,
   type BarberSlotSchedule,
   type SlotBlock,
 } from "@/lib/slots";
@@ -28,17 +27,16 @@ export default function BarberSlotsPage() {
   const [scope, setScope] = useState<"DEFAULT" | "DATE">("DEFAULT");
   const [selectedDate, setSelectedDate] = useState(todayISO);
 
-  const [blocks, setBlocks] = useState<SlotBlock[]>([
-    { startTime: "10:00", endTime: "13:00", slotCount: 5 },
-    { startTime: "15:00", endTime: "19:00", slotCount: 8 },
-  ]);
-  const [customTimes, setCustomTimes] = useState<string[]>([]);
-  const [disabledTimes, setDisabledTimes] = useState<string[]>([]);
+  // Builder inputs for adding a new slot block
+  const [draftStart, setDraftStart] = useState("10:00");
+  const [draftEnd, setDraftEnd] = useState("13:00");
+  const [draftCount, setDraftCount] = useState(5);
+
+  const [blocks, setBlocks] = useState<SlotBlock[]>([]);
   const [isOff, setIsOff] = useState(false);
   const [hasDateOverride, setHasDateOverride] = useState(false);
   const [overrides, setOverrides] = useState<OverrideSummary[]>([]);
 
-  const [newCustomTime, setNewCustomTime] = useState("19:30");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [toast, setToast] = useState("");
@@ -60,22 +58,15 @@ export default function BarberSlotsPage() {
         const defaultSch: BarberSlotSchedule = data.defaultSchedule;
         if (targetScope === "DEFAULT") {
           setBlocks(defaultSch.blocks || []);
-          setCustomTimes(defaultSch.customTimes || []);
-          setDisabledTimes(defaultSch.disabledTimes || []);
           setIsOff(false);
           setHasDateOverride(false);
         } else if (data.dateOverride) {
           const ovSch: BarberSlotSchedule = data.dateOverride.schedule;
           setBlocks(ovSch.blocks || []);
-          setCustomTimes(ovSch.customTimes || []);
-          setDisabledTimes(ovSch.disabledTimes || []);
           setIsOff(Boolean(data.dateOverride.isOff));
           setHasDateOverride(true);
         } else {
-          // Initialize specific-date editor from barber's default schedule
           setBlocks(defaultSch.blocks || []);
-          setCustomTimes(defaultSch.customTimes || []);
-          setDisabledTimes(defaultSch.disabledTimes || []);
           setIsOff(false);
           setHasDateOverride(false);
         }
@@ -90,71 +81,49 @@ export default function BarberSlotsPage() {
     loadSchedule(scope, selectedDate);
   }, [scope, selectedDate, loadSchedule]);
 
-  // All generated + custom times (before removing disabledTimes) so barber can toggle individual slots
-  const allCandidateTimes = useMemo(() => {
-    const set = new Set<string>(generateSlotsFromBlocks(blocks));
-    for (const t of customTimes) {
-      if (/^\d{2}:\d{2}$/.test(t)) set.add(t);
+  function handleAddToSlot(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    if (timeToMinutes(draftEnd) <= timeToMinutes(draftStart)) {
+      setError("End time must be after start time.");
+      return;
     }
-    return Array.from(set).sort();
-  }, [blocks, customTimes]);
-
-  const activeSlotCount = useMemo(() => {
-    if (isOff) return 0;
-    const disabledSet = new Set(disabledTimes);
-    return allCandidateTimes.filter((t) => !disabledSet.has(t)).length;
-  }, [allCandidateTimes, disabledTimes, isOff]);
-
-  function updateBlock(idx: number, field: keyof SlotBlock, value: string | number) {
+    const count = Math.max(1, Math.min(48, Number(draftCount) || 1));
     setBlocks((prev) =>
-      prev.map((b, i) => (i === idx ? { ...b, [field]: value } : b))
+      [...prev, { startTime: draftStart, endTime: draftEnd, slotCount: count }].sort(
+        (a, b) => a.startTime.localeCompare(b.startTime)
+      )
     );
-  }
-
-  function addBlock() {
-    setBlocks((prev) => [
-      ...prev,
-      { startTime: "15:00", endTime: "19:00", slotCount: 8 },
-    ]);
   }
 
   function removeBlock(idx: number) {
     setBlocks((prev) => prev.filter((_, i) => i !== idx));
   }
 
-  function addCustomTime() {
-    if (!/^\d{2}:\d{2}$/.test(newCustomTime)) return;
-    if (!customTimes.includes(newCustomTime)) {
-      setCustomTimes((prev) => [...prev, newCustomTime].sort());
-    }
-    setDisabledTimes((prev) => prev.filter((t) => t !== newCustomTime));
-  }
-
-  function toggleSlotTime(time: string) {
-    setDisabledTimes((prev) =>
-      prev.includes(time) ? prev.filter((t) => t !== time) : [...prev, time]
-    );
-  }
-
-  async function handleSave() {
+  async function saveSchedule(targetScope: "DEFAULT" | "DATE") {
     setError("");
     setToast("");
+    if (!isOff && blocks.length === 0) {
+      setError("Add at least one slot timing first.");
+      return;
+    }
+
     setSaving(true);
     try {
       const res = await fetch("/api/barber/slots", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          scope,
-          date: scope === "DATE" ? selectedDate : undefined,
-          isOff: scope === "DATE" ? isOff : false,
+          scope: targetScope,
+          date: targetScope === "DATE" ? selectedDate : undefined,
+          isOff: targetScope === "DATE" ? isOff : false,
           blocks: blocks.map((b) => ({
             startTime: b.startTime,
             endTime: b.endTime,
             slotCount: Math.max(1, Number(b.slotCount) || 1),
           })),
-          customTimes,
-          disabledTimes,
+          customTimes: [],
+          disabledTimes: [],
         }),
       });
       const data = await res.json();
@@ -162,7 +131,11 @@ export default function BarberSlotsPage() {
         setError(data.error || "Could not save slots.");
         return;
       }
-      setToast(scope === "DEFAULT" ? "Default slots saved" : `Saved for ${formatDisplayDate(selectedDate)}`);
+      setToast(
+        targetScope === "DEFAULT"
+          ? "Set as default"
+          : `Saved for ${formatDisplayDate(selectedDate)}`
+      );
       await loadSchedule(scope, selectedDate);
     } catch {
       setError("Network error.");
@@ -189,9 +162,10 @@ export default function BarberSlotsPage() {
     }
   }
 
+  const totalSlotCount = blocks.reduce((sum, b) => sum + (b.slotCount || 0), 0);
+
   return (
     <div className="space-y-5">
-      {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold text-[#141416]">My Slots</h1>
         {toast && (
@@ -202,7 +176,7 @@ export default function BarberSlotsPage() {
         )}
       </div>
 
-      {/* Scope Switcher: Daily Default vs Specific Date */}
+      {/* Mode Switcher */}
       <div className="inline-flex rounded-full bg-white p-1 shadow-sm">
         <button
           type="button"
@@ -216,7 +190,7 @@ export default function BarberSlotsPage() {
               : "text-[#6C6F75] hover:text-[#141416]"
           }`}
         >
-          Daily Default
+          Default Schedule
         </button>
         <button
           type="button"
@@ -234,7 +208,7 @@ export default function BarberSlotsPage() {
         </button>
       </div>
 
-      {/* Date Picker Bar (for Specific Date overrides) */}
+      {/* Specific Date Selector */}
       {scope === "DATE" && (
         <div className="soft-card flex flex-wrap items-center justify-between gap-3 rounded-[24px] p-4">
           <div className="flex items-center gap-2.5">
@@ -273,7 +247,7 @@ export default function BarberSlotsPage() {
                 type="button"
                 onClick={handleResetDate}
                 disabled={saving}
-                className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F7] px-3 py-2 text-xs font-semibold text-[#5A5D64] hover:bg-[#ECECEE]"
+                className="inline-flex items-center gap-1 rounded-full bg-[#F6F6F7] px-3 py-2 text-xs font-semibold text-[#5A5D64]"
               >
                 <RotateCcw className="h-3.5 w-3.5" />
                 Reset
@@ -292,157 +266,106 @@ export default function BarberSlotsPage() {
         <div className="space-y-4">
           {!isOff && (
             <>
-              {/* Shifts Editor */}
-              <div className="soft-card space-y-3 rounded-[28px] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-sm font-bold text-[#141416]">
-                    Shifts & Slot Count
-                  </span>
-
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setBlocks([
-                          { startTime: "10:00", endTime: "13:00", slotCount: 5 },
-                          { startTime: "15:00", endTime: "19:00", slotCount: 8 },
-                        ]);
-                        setDisabledTimes([]);
-                      }}
-                      className="rounded-full bg-[#F6F6F7] px-3 py-1.5 text-[11px] font-semibold text-[#5A5D64] hover:bg-[#ECECEE]"
-                    >
-                      10–1 (5) · 3–7 (8)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={addBlock}
-                      className="inline-flex items-center gap-1 rounded-full bg-[#141416] px-3.5 py-1.5 text-xs font-bold text-white"
-                    >
-                      <Plus className="h-3.5 w-3.5 text-[#FF7426]" />
-                      Shift
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-2.5">
-                  {blocks.map((block, idx) => (
-                    <div
-                      key={idx}
-                      className="grid grid-cols-12 items-center gap-2 rounded-2xl bg-[#F6F6F7] p-3"
-                    >
-                      <div className="col-span-5 sm:col-span-4">
-                        <label className="mb-1 block text-[10px] font-semibold text-[#8A8D93]">
-                          From
-                        </label>
-                        <input
-                          type="time"
-                          value={block.startTime}
-                          onChange={(e) =>
-                            updateBlock(idx, "startTime", e.target.value)
-                          }
-                          className="w-full rounded-xl bg-white px-2.5 py-2 text-xs font-bold text-[#141416] focus:outline-none"
-                        />
-                      </div>
-
-                      <div className="col-span-5 sm:col-span-4">
-                        <label className="mb-1 block text-[10px] font-semibold text-[#8A8D93]">
-                          To
-                        </label>
-                        <input
-                          type="time"
-                          value={block.endTime}
-                          onChange={(e) =>
-                            updateBlock(idx, "endTime", e.target.value)
-                          }
-                          className="w-full rounded-xl bg-white px-2.5 py-2 text-xs font-bold text-[#141416] focus:outline-none"
-                        />
-                      </div>
-
-                      <div className="col-span-8 sm:col-span-3">
-                        <label className="mb-1 block text-[10px] font-semibold text-[#8A8D93]">
-                          Slots
-                        </label>
-                        <input
-                          type="number"
-                          min={1}
-                          max={48}
-                          value={block.slotCount}
-                          onChange={(e) =>
-                            updateBlock(idx, "slotCount", Number(e.target.value))
-                          }
-                          className="w-full rounded-xl bg-white px-3 py-2 text-xs font-bold text-[#FF7426] focus:outline-none"
-                        />
-                      </div>
-
-                      <div className="col-span-4 flex justify-end pt-4 sm:col-span-1">
-                        <button
-                          type="button"
-                          onClick={() => removeBlock(idx)}
-                          aria-label="Remove shift"
-                          className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-50 text-rose-500"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-
-                {/* Add Single Custom Time */}
-                <div className="flex items-center gap-2 pt-1">
-                  <div className="flex items-center gap-2 rounded-full bg-[#F6F6F7] px-3.5 py-1.5">
-                    <Clock className="h-3.5 w-3.5 text-[#FF7426]" />
+              {/* Timing Builder -> Add to Slots */}
+              <form
+                onSubmit={handleAddToSlot}
+                className="soft-card space-y-3.5 rounded-[28px] p-5"
+              >
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#8A8D93]">
+                      From
+                    </label>
                     <input
                       type="time"
-                      value={newCustomTime}
-                      onChange={(e) => setNewCustomTime(e.target.value)}
-                      className="bg-transparent text-xs font-bold text-[#141416] focus:outline-none"
+                      required
+                      value={draftStart}
+                      onChange={(e) => setDraftStart(e.target.value)}
+                      className="w-full rounded-2xl bg-[#F6F6F7] px-3.5 py-3 text-xs font-bold text-[#141416] focus:outline-none"
                     />
                   </div>
-                  <button
-                    type="button"
-                    onClick={addCustomTime}
-                    className="rounded-full bg-[#F6F6F7] px-3.5 py-2 text-xs font-bold text-[#141416] hover:bg-[#ECECEE]"
-                  >
-                    + Custom Slot
-                  </button>
+                  <div>
+                    <label className="mb-1 block text-[11px] font-semibold text-[#8A8D93]">
+                      To
+                    </label>
+                    <input
+                      type="time"
+                      required
+                      value={draftEnd}
+                      onChange={(e) => setDraftEnd(e.target.value)}
+                      className="w-full rounded-2xl bg-[#F6F6F7] px-3.5 py-3 text-xs font-bold text-[#141416] focus:outline-none"
+                    />
+                  </div>
+                  <div className="col-span-2 sm:col-span-1">
+                    <label className="mb-1 block text-[11px] font-semibold text-[#8A8D93]">
+                      Total Slots
+                    </label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={48}
+                      required
+                      value={draftCount}
+                      onChange={(e) => setDraftCount(Number(e.target.value))}
+                      className="w-full rounded-2xl bg-[#F6F6F7] px-3.5 py-3 text-xs font-bold text-[#FF7426] focus:outline-none"
+                    />
+                  </div>
                 </div>
-              </div>
 
-              {/* Live Generated Slot Preview (tap any slot to toggle ON/OFF) */}
-              <div className="soft-card space-y-3 rounded-[28px] p-5">
+                <button
+                  type="submit"
+                  className="flex w-full items-center justify-center gap-1.5 rounded-full bg-[#141416] py-3 text-xs font-bold text-white hover:bg-black"
+                >
+                  <Plus className="h-4 w-4 text-[#FF7426]" />
+                  Add to Slots
+                </button>
+              </form>
+
+              {/* Added Slots List */}
+              <div className="soft-card space-y-2.5 rounded-[28px] p-5">
                 <div className="flex items-center justify-between">
                   <span className="text-sm font-bold text-[#141416]">
-                    Live Slots
+                    Added Slots
                   </span>
-                  <span className="rounded-full bg-[#141416] px-3 py-1 text-xs font-bold text-white">
-                    {activeSlotCount} active
+                  <span className="rounded-full bg-[#F6F6F7] px-3 py-1 text-xs font-bold text-[#141416]">
+                    {totalSlotCount} slots
                   </span>
                 </div>
 
-                {allCandidateTimes.length === 0 ? (
+                {blocks.length === 0 ? (
                   <p className="py-4 text-center text-xs text-[#8A8D93]">
-                    Add a shift above to generate slots.
+                    No slots added yet.
                   </p>
                 ) : (
-                  <div className="flex flex-wrap gap-2">
-                    {allCandidateTimes.map((t) => {
-                      const disabled = disabledTimes.includes(t);
-                      return (
-                        <button
-                          key={t}
-                          type="button"
-                          onClick={() => toggleSlotTime(t)}
-                          className={`rounded-full px-3.5 py-2 text-xs font-semibold transition-all ${
-                            disabled
-                              ? "bg-[#EEEEF0] text-[#A4A7AE] line-through"
-                              : "bg-[#FFF4EC] text-[#141416] ring-1 ring-[#FF7426]/35 hover:bg-[#FF7426] hover:text-white"
-                          }`}
-                        >
-                          {formatTime12h(t)}
-                        </button>
-                      );
-                    })}
+                  <div className="space-y-2">
+                    {blocks.map((block, idx) => (
+                      <div
+                        key={`${block.startTime}-${block.endTime}-${idx}`}
+                        className="flex items-center justify-between gap-3 rounded-2xl bg-[#F6F6F7] px-4 py-3"
+                      >
+                        <div className="flex items-center gap-2.5">
+                          <Clock className="h-4 w-4 text-[#FF7426]" />
+                          <span className="text-xs font-bold text-[#141416]">
+                            {formatTime12h(block.startTime)} –{" "}
+                            {formatTime12h(block.endTime)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2.5">
+                          <span className="rounded-full bg-white px-3 py-1 text-xs font-bold text-[#FF7426]">
+                            {block.slotCount} slots
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => removeBlock(idx)}
+                            aria-label="Remove slot"
+                            className="flex h-7 w-7 items-center justify-center rounded-full bg-rose-50 text-rose-500"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -455,27 +378,52 @@ export default function BarberSlotsPage() {
             </p>
           )}
 
-          <button
-            type="button"
-            disabled={saving}
-            onClick={handleSave}
-            className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FF7426] py-3.5 text-sm font-bold text-white orange-glow hover:bg-[#EB6519] disabled:opacity-50"
-          >
-            {saving ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Save className="h-4 w-4" />
-            )}
-            {scope === "DEFAULT"
-              ? "Save Daily Default"
-              : isOff
-              ? `Mark ${formatDisplayDate(selectedDate)} Off`
-              : `Save for ${formatDisplayDate(selectedDate)}`}
-          </button>
+          {/* Primary Save / Set as Default Action */}
+          {scope === "DEFAULT" ? (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => saveSchedule("DEFAULT")}
+              className="flex w-full items-center justify-center gap-2 rounded-full bg-[#FF7426] py-3.5 text-sm font-bold text-white orange-glow hover:bg-[#EB6519] disabled:opacity-50"
+            >
+              {saving ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                "Set as Default"
+              )}
+            </button>
+          ) : (
+            <div className="flex flex-col gap-2.5 sm:flex-row">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => saveSchedule("DATE")}
+                className="flex flex-1 items-center justify-center gap-2 rounded-full bg-[#FF7426] py-3.5 text-sm font-bold text-white orange-glow hover:bg-[#EB6519] disabled:opacity-50"
+              >
+                {saving ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : isOff ? (
+                  `Mark ${formatDisplayDate(selectedDate)} Off`
+                ) : (
+                  `Save for ${formatDisplayDate(selectedDate)}`
+                )}
+              </button>
+              {!isOff && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => saveSchedule("DEFAULT")}
+                  className="rounded-full bg-[#141416] px-6 py-3.5 text-sm font-bold text-white disabled:opacity-50"
+                >
+                  Set as Default
+                </button>
+              )}
+            </div>
+          )}
 
-          {/* Existing Date Overrides Quick List */}
+          {/* Custom Date Overrides */}
           {overrides.length > 0 && (
-            <div className="soft-card space-y-2.5 rounded-[24px] p-4">
+            <div className="soft-card space-y-2 rounded-[24px] p-4">
               <span className="text-xs font-bold text-[#8A8D93]">
                 Custom Dates
               </span>
