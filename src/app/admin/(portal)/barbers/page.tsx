@@ -10,6 +10,9 @@ import {
   X,
   Loader2,
   MessageCircle,
+  KeyRound,
+  Mail,
+  Lock,
 } from "lucide-react";
 import type { BarberProfile } from "@/types";
 import { formatINR } from "@/lib/format";
@@ -43,6 +46,8 @@ export default function AdminBarbersPage() {
   const [role, setRole] = useState("Master Barber");
   const [specialty, setSpecialty] = useState("Haircut & Beard");
   const [phone, setPhone] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
   const [experienceYrs, setExperienceYrs] = useState(4);
   const [photoUrl, setPhotoUrl] = useState("/images/barber-arjun.jpg");
   const [isAvailable, setIsAvailable] = useState(true);
@@ -75,6 +80,8 @@ export default function AdminBarbersPage() {
     setRole("Master Barber");
     setSpecialty("Haircut & Beard");
     setPhone("");
+    setLoginEmail("");
+    setLoginPassword("");
     setExperienceYrs(4);
     setPhotoUrl("/images/barber-arjun.jpg");
     setIsAvailable(true);
@@ -89,6 +96,8 @@ export default function AdminBarbersPage() {
     setRole(barber.role);
     setSpecialty(barber.specialty);
     setPhone(barber.phone || "");
+    setLoginEmail(barber.loginEmail || "");
+    setLoginPassword("");
     setExperienceYrs(barber.experienceYrs);
     setPhotoUrl(barber.photoUrl);
     setIsAvailable(barber.isAvailable);
@@ -162,6 +171,8 @@ export default function AdminBarbersPage() {
             role,
             specialty,
             phone,
+            loginEmail,
+            ...(loginPassword.trim() ? { password: loginPassword.trim() } : {}),
             experienceYrs: Number(experienceYrs),
             photoUrl,
             basePrice,
@@ -261,6 +272,12 @@ export default function AdminBarbersPage() {
                   <p className="mt-1 flex items-center gap-1.5 text-[11px] font-medium text-[#6C6F75]">
                     <MessageCircle className="h-3.5 w-3.5 text-[#199E49]" />
                     {barber.phone ? barber.phone : "Alerts → Owner"}
+                  </p>
+                  <p className="mt-0.5 flex items-center gap-1.5 text-[11px] font-medium text-[#6C6F75]">
+                    <KeyRound className="h-3.5 w-3.5 text-[#FF7426]" />
+                    <span className="truncate">
+                      {barber.loginEmail || "No login set"}
+                    </span>
                   </p>
 
                   <div className="mt-2.5 space-y-1.5 rounded-2xl bg-[#F6F6F7] p-3">
@@ -401,6 +418,34 @@ export default function AdminBarbersPage() {
                       Use Owner
                     </button>
                   )}
+                </div>
+
+                {/* Barber Login Credentials */}
+                <div className="col-span-2 grid grid-cols-2 gap-2 rounded-2xl border border-black/6 bg-[#FAF9F7] p-3">
+                  <div className="col-span-2 flex items-center gap-1.5 text-[11px] font-bold text-[#141416]">
+                    <KeyRound className="h-3.5 w-3.5 text-[#FF7426]" />
+                    Barber Portal Login
+                  </div>
+                  <div className="relative col-span-2 sm:col-span-1">
+                    <Mail className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A8D93]" />
+                    <input
+                      type="email"
+                      value={loginEmail}
+                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="Login email"
+                      className="w-full rounded-xl bg-white py-2.5 pl-9 pr-3 text-xs text-[#141416] placeholder:text-[#8A8D93] focus:outline-none"
+                    />
+                  </div>
+                  <div className="relative col-span-2 sm:col-span-1">
+                    <Lock className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#8A8D93]" />
+                    <input
+                      type="password"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value)}
+                      placeholder={editingId ? "New password (optional)" : "Set password"}
+                      className="w-full rounded-xl bg-white py-2.5 pl-9 pr-3 text-xs text-[#141416] placeholder:text-[#8A8D93] focus:outline-none"
+                    />
+                  </div>
                 </div>
 
                 <input

@@ -21,7 +21,7 @@ import {
   formatDisplayDate,
   getUpcomingDates,
 } from "@/lib/format";
-import { saveTicketToPhone, type SavedPhoneTicket } from "@/lib/tickets";
+import type { SavedPhoneTicket } from "@/lib/tickets";
 import { QrTicketCard } from "./QrTicketCard";
 
 interface BookingSheetProps {
@@ -78,6 +78,22 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
     const pct = settings.partialDepositPercent || 30;
     return Math.min(totalAmount, Math.max(50, Math.round((totalAmount * pct) / 100)));
   }, [totalAmount, settings.partialDepositPercent]);
+
+  // Auto-fill phone/name if customer is already logged in with their phone number
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/customer", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !data?.customer) return;
+        if (data.customer.phone) setCustomerPhone(data.customer.phone);
+        if (data.customer.name) setCustomerName(data.customer.name);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     setCustomPartialAmount(defaultDeposit);
@@ -163,12 +179,29 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
         return;
       }
 
-      const ticket = saveTicketToPhone(
-        data.booking,
-        settings.shopName,
-        settings.address,
-        data.whatsappNotification?.waMeUrl
-      );
+      const b = data.booking;
+      const ticket: SavedPhoneTicket = {
+        id: b.id,
+        bookingCode: b.bookingCode,
+        qrToken: b.qrToken || b.bookingCode,
+        shopName: settings.shopName,
+        shopAddress: settings.address,
+        customerName: b.customerName,
+        customerPhone: b.customerPhone,
+        barberName: b.barber.name,
+        barberRole: b.barber.role,
+        barberPhoto: b.barber.photoUrl,
+        services: b.services,
+        appointmentDate: b.appointmentDate,
+        appointmentTime: b.appointmentTime,
+        totalAmount: b.totalAmount,
+        paidAmount: b.paidAmount,
+        paymentStatus: b.paymentStatus,
+        paymentMode: b.paymentMode,
+        status: b.status,
+        waMeUrl: data.whatsappNotification?.waMeUrl,
+        savedAt: b.createdAt,
+      };
       setSavedTicket(ticket);
       setRazorpayModalOpen(false);
       setView("ticket");

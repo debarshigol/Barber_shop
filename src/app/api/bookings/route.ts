@@ -2,10 +2,18 @@ import { NextResponse } from "next/server";
 import crypto from "crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedOwner } from "@/lib/auth";
+import {
+  getAuthenticatedOwner,
+  getAuthenticatedCustomer,
+  normalizePhoneKey,
+  createCustomerToken,
+  setCustomerSessionCookie,
+} from "@/lib/auth";
 import { generateBookingCode } from "@/lib/format";
 import { getBookedSlotSet } from "@/lib/slots";
 import { dispatchBookingWhatsAppNotifications } from "@/lib/whatsapp";
+
+export const dynamic = "force-dynamic";
 
 const createBookingSchema = z.object({
   barberId: z.string().min(1),
@@ -26,39 +34,46 @@ const createBookingSchema = z.object({
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const phone = searchParams.get("phone")?.trim();
+    const mine = searchParams.get("mine") === "true";
 
-    // Public customer lookup by phone number
-    if (phone) {
-      const digits = phone.replace(/[^\d]/g, "");
-      if (digits.length < 7) {
-        return NextResponse.json(
-          { error: "Enter at least 7 digits of your phone number." },
-          { status: 400 }
-        );
+    // Strictly scoped customer bookings for the signed-in customer phone number (zero overlap)
+    if (mine) {
+      const customer = await getAuthenticatedCustomer();
+      if (!customer) {
+        return NextResponse.json({ error: "Sign in with your mobile number." }, { status: 401 });
       }
-      const tail = digits.slice(-10);
-      const bookings = await prisma.booking.findMany({
-        where: {
-          customerPhone: { contains: tail },
-        },
-        include: {
-          barber: {
-            select: { id: true, name: true, role: true, photoUrl: true },
-          },
-          transactions: { orderBy: { paidAt: "desc" } },
-          whatsappLogs: { orderBy: { createdAt: "desc" }, take: 1 },
-        },
-        orderBy: [{ appointmentDate: "desc" }, { appointmentTime: "desc" }],
-        take: 25,
-      });
 
-      return NextResponse.json({
-        bookings: bookings.map((b) => ({
-          ...b,
-          services: JSON.parse(b.servicesJson || "[]"),
-        })),
-      });
+      const phoneKey = normalizePhoneKey(customer.phone);
+      const [bookings, settings] = await Promise.all([
+        prisma.booking.findMany({
+          where: {
+            customerPhone: { endsWith: phoneKey },
+          },
+          include: {
+            barber: {
+              select: { id: true, name: true, role: true, photoUrl: true },
+            },
+            transactions: { orderBy: { paidAt: "desc" } },
+            whatsappLogs: { orderBy: { createdAt: "desc" }, take: 1 },
+          },
+          orderBy: [{ appointmentDate: "desc" }, { appointmentTime: "desc" }],
+          take: 50,
+        }),
+        prisma.shopSettings.findUnique({ where: { id: "default" } }),
+      ]);
+
+      return NextResponse.json(
+        {
+          customerPhone: phoneKey,
+          shopName: settings?.shopName || "Blade & Crown",
+          shopAddress: settings?.address || "",
+          bookings: bookings.map((b) => ({
+            ...b,
+            services: JSON.parse(b.servicesJson || "[]"),
+          })),
+        },
+        { headers: { "Cache-Control": "no-store, max-age=0" } }
+      );
     }
 
     // Owner Admin full list with filtering
@@ -278,6 +293,16 @@ export async function POST(request: Request) {
         paymentStatus: booking.paymentStatus,
         paymentMode: booking.paymentMode,
       });
+
+    // 5. Automatically bind customer session cookie to this phone number so their tickets stay isolated
+    const customerPhoneKey = normalizePhoneKey(booking.customerPhone);
+    if (customerPhoneKey.length >= 10) {
+      const customerToken = await createCustomerToken({
+        phone: customerPhoneKey,
+        name: booking.customerName,
+      });
+      await setCustomerSessionCookie(customerToken);
+    }
 
     return NextResponse.json(
       {

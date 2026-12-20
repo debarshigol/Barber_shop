@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedOwner } from "@/lib/auth";
+import { getAuthenticatedOwner, hashPassword } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,7 @@ const serviceInputSchema = z.object({
 const createBarberSchema = z.object({
   name: z.string().min(2),
   role: z.string().min(2).default("Master Barber"),
-  specialty: z.string().optional().default("Precision Haircuts & Beard Styling"),
+  specialty: z.string().optional().default("Haircut & Beard"),
   experienceYrs: z.coerce.number().int().min(0).max(50).default(3),
   bio: z.string().optional().default(""),
   photoUrl: z.string().optional().default("/images/barber-arjun.jpg"),
@@ -24,6 +24,8 @@ const createBarberSchema = z.object({
   rating: z.coerce.number().min(1).max(5).default(4.9),
   isAvailable: z.boolean().default(true),
   phone: z.string().optional().default(""),
+  loginEmail: z.string().optional().default(""),
+  password: z.string().optional().default(""),
   services: z.array(serviceInputSchema).min(1),
 });
 
@@ -34,7 +36,21 @@ export async function GET(request: Request) {
 
     const barbers = await prisma.barber.findMany({
       where: includeUnavailable ? undefined : { isAvailable: true },
-      include: {
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        specialty: true,
+        experienceYrs: true,
+        bio: true,
+        photoUrl: true,
+        basePrice: true,
+        rating: true,
+        isAvailable: true,
+        phone: true,
+        loginEmail: true,
+        createdAt: true,
+        updatedAt: true,
         services: {
           orderBy: { price: "asc" },
         },
@@ -73,6 +89,30 @@ export async function POST(request: Request) {
 
     const data = parsed.data;
     const minServicePrice = Math.min(...data.services.map((s) => s.price));
+    const cleanEmail = data.loginEmail.trim().toLowerCase() || null;
+
+    if (cleanEmail) {
+      const exists = await prisma.barber.findFirst({
+        where: { loginEmail: { equals: cleanEmail, mode: "insensitive" } },
+      });
+      if (exists) {
+        return NextResponse.json(
+          { error: "That login email is already assigned to another barber." },
+          { status: 409 }
+        );
+      }
+      if (data.password.trim().length < 4) {
+        return NextResponse.json(
+          { error: "Enter a password (min 4 characters) for barber login." },
+          { status: 400 }
+        );
+      }
+    }
+
+    const passwordHash =
+      data.password.trim().length >= 4
+        ? await hashPassword(data.password.trim())
+        : "";
 
     const barber = await prisma.barber.create({
       data: {
@@ -86,6 +126,8 @@ export async function POST(request: Request) {
         rating: data.rating,
         isAvailable: data.isAvailable,
         phone: data.phone.trim(),
+        loginEmail: cleanEmail,
+        passwordHash,
         services: {
           create: data.services.map((s) => ({
             name: s.name.trim(),
@@ -95,7 +137,21 @@ export async function POST(request: Request) {
           })),
         },
       },
-      include: { services: true },
+      select: {
+        id: true,
+        name: true,
+        role: true,
+        specialty: true,
+        experienceYrs: true,
+        bio: true,
+        photoUrl: true,
+        basePrice: true,
+        rating: true,
+        isAvailable: true,
+        phone: true,
+        loginEmail: true,
+        services: true,
+      },
     });
 
     revalidatePath("/");

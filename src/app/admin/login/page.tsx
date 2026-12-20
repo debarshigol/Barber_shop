@@ -110,8 +110,8 @@ export default function AdminLoginPage() {
             >
               Fill Demo Login
             </button>
-            <Link href="/staff/scan" className="font-semibold text-[#141416]">
-              Barber Scan PIN →
+            <Link href="/barber/login" className="font-semibold text-[#141416]">
+              Barber Login →
             </Link>
           </div>
         </div>

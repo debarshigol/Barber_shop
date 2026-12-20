@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedOwner } from "@/lib/auth";
+import { getAuthenticatedOwner, hashPassword } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
@@ -25,6 +25,8 @@ const updateBarberSchema = z.object({
   rating: z.coerce.number().min(1).max(5).optional(),
   isAvailable: z.boolean().optional(),
   phone: z.string().optional(),
+  loginEmail: z.string().optional(),
+  password: z.string().optional(),
   services: z.array(serviceInputSchema).min(1).optional(),
 });
 
@@ -35,7 +37,21 @@ export async function GET(
   const { id } = await context.params;
   const barber = await prisma.barber.findUnique({
     where: { id },
-    include: { services: { orderBy: { price: "asc" } } },
+    select: {
+      id: true,
+      name: true,
+      role: true,
+      specialty: true,
+      experienceYrs: true,
+      bio: true,
+      photoUrl: true,
+      basePrice: true,
+      rating: true,
+      isAvailable: true,
+      phone: true,
+      loginEmail: true,
+      services: { orderBy: { price: "asc" } },
+    },
   });
   if (!barber) {
     return NextResponse.json({ error: "Barber not found." }, { status: 404 });
@@ -63,7 +79,38 @@ export async function PATCH(
       );
     }
 
-    const { services, ...fields } = parsed.data;
+    const { services, loginEmail, password, ...fields } = parsed.data;
+
+    let nextLoginEmail: string | null | undefined = undefined;
+    if (loginEmail !== undefined) {
+      const cleaned = loginEmail.trim().toLowerCase();
+      nextLoginEmail = cleaned || null;
+      if (nextLoginEmail) {
+        const conflict = await prisma.barber.findFirst({
+          where: {
+            id: { not: id },
+            loginEmail: { equals: nextLoginEmail, mode: "insensitive" },
+          },
+        });
+        if (conflict) {
+          return NextResponse.json(
+            { error: "That login email is already used by another barber." },
+            { status: 409 }
+          );
+        }
+      }
+    }
+
+    let nextPasswordHash: string | undefined = undefined;
+    if (password && password.trim().length > 0) {
+      if (password.trim().length < 4) {
+        return NextResponse.json(
+          { error: "Password must be at least 4 characters." },
+          { status: 400 }
+        );
+      }
+      nextPasswordHash = await hashPassword(password.trim());
+    }
 
     const barber = await prisma.$transaction(async (tx) => {
       if (services) {
@@ -83,11 +130,27 @@ export async function PATCH(
         where: { id },
         data: {
           ...fields,
+          ...(nextLoginEmail !== undefined ? { loginEmail: nextLoginEmail } : {}),
+          ...(nextPasswordHash ? { passwordHash: nextPasswordHash } : {}),
           basePrice:
             fields.basePrice ??
             (services ? Math.min(...services.map((s) => s.price)) : undefined),
         },
-        include: { services: { orderBy: { price: "asc" } } },
+        select: {
+          id: true,
+          name: true,
+          role: true,
+          specialty: true,
+          experienceYrs: true,
+          bio: true,
+          photoUrl: true,
+          basePrice: true,
+          rating: true,
+          isAvailable: true,
+          phone: true,
+          loginEmail: true,
+          services: { orderBy: { price: "asc" } },
+        },
       });
     });
 

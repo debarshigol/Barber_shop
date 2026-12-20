@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Home, QrCode, ScanLine, User } from "lucide-react";
+import { Home, QrCode, Scissors, ShieldCheck } from "lucide-react";
 
 export function CustomerBottomNav() {
   const pathname = usePathname();
@@ -10,8 +10,8 @@ export function CustomerBottomNav() {
   const items = [
     { href: "/", label: "Home", icon: Home },
     { href: "/bookings", label: "Tickets", icon: QrCode },
-    { href: "/staff/scan", label: "Scan", icon: ScanLine },
-    { href: "/admin", label: "Owner", icon: User },
+    { href: "/barber", label: "Barber", icon: Scissors },
+    { href: "/admin", label: "Owner", icon: ShieldCheck },
   ];
 
   return (

@@ -46,6 +46,8 @@ model Barber {
   rating        Float           @default(4.9)
   isAvailable   Boolean         @default(true)
   phone         String          @default("")
+  loginEmail    String?         @unique
+  passwordHash  String          @default("")
   createdAt     DateTime        @default(now())
   updatedAt     DateTime        @updatedAt
 

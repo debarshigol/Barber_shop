@@ -7,7 +7,6 @@ import {
   Plus,
   QrCode,
   ShieldCheck,
-  ScanLine,
   Scissors,
   SlidersHorizontal,
 } from "lucide-react";
@@ -116,11 +115,11 @@ export function CustomerHomeClient({
               Tickets
             </Link>
             <Link
-              href="/staff/scan"
+              href="/barber"
               className="hidden items-center gap-1.5 rounded-full bg-white px-4 py-2.5 text-xs font-semibold text-[#141416] shadow-sm hover:bg-[#EFEFF1] md:inline-flex"
             >
-              <ScanLine className="h-4 w-4 text-[#FF7426]" />
-              Scan QR
+              <Scissors className="h-4 w-4 text-[#FF7426]" />
+              Barber
             </Link>
             <Link
               href="/admin"

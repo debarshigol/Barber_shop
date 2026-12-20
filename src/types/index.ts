@@ -19,6 +19,7 @@ export interface BarberProfile {
   rating: number;
   isAvailable: boolean;
   phone: string;
+  loginEmail?: string | null;
   services: BarberServiceItem[];
   _count?: {
     bookings: number;

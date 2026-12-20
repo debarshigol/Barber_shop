@@ -53,7 +53,8 @@ async function main() {
     },
   });
 
-  // 3. Barbers & per-barber pricing (only seed if empty)
+  // 3. Barbers & per-barber pricing + individual barber login credentials
+  const barberDefaultPasswordHash = await bcrypt.hash("barber123", 10);
   const existingBarbers = await prisma.barber.count();
   if (existingBarbers === 0) {
     const arjun = await prisma.barber.create({
@@ -68,6 +69,8 @@ async function main() {
         rating: 4.9,
         isAvailable: true,
         phone: "+919811122334",
+        loginEmail: "arjun@bladeandcrown.in",
+        passwordHash: barberDefaultPasswordHash,
         services: {
           create: [
             { name: "Signature Haircut", price: 450, durationMin: 40, description: "Consultation, precision cut, wash & matte styling" },
@@ -91,6 +94,8 @@ async function main() {
         rating: 4.8,
         isAvailable: true,
         phone: "+919822233445",
+        loginEmail: "kabir@bladeandcrown.in",
+        passwordHash: barberDefaultPasswordHash,
         services: {
           create: [
             { name: "Precision Fade Haircut", price: 350, durationMin: 35, description: "Mid, low, or drop skin fade with crisp neckline" },
@@ -114,6 +119,8 @@ async function main() {
         rating: 4.9,
         isAvailable: true,
         phone: "+919833344556",
+        loginEmail: "rohan@bladeandcrown.in",
+        passwordHash: barberDefaultPasswordHash,
         services: {
           create: [
             { name: "Classic Scissor Haircut", price: 400, durationMin: 40, description: "Tailored scissor work for medium to long styles" },
@@ -436,6 +443,27 @@ async function main() {
           },
         });
       }
+    }
+  }
+
+  // Backfill default barber logins if barbers already existed before credentials were added
+  const defaultLogins = [
+    { name: "Arjun Verma", email: "arjun@bladeandcrown.in" },
+    { name: "Kabir Shaikh", email: "kabir@bladeandcrown.in" },
+    { name: "Rohan Nair", email: "rohan@bladeandcrown.in" },
+  ];
+  for (const dl of defaultLogins) {
+    const existing = await prisma.barber.findFirst({
+      where: { name: dl.name, loginEmail: null },
+    });
+    if (existing) {
+      await prisma.barber.update({
+        where: { id: existing.id },
+        data: {
+          loginEmail: dl.email,
+          passwordHash: barberDefaultPasswordHash,
+        },
+      });
     }
   }
 
