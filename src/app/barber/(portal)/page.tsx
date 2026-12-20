@@ -15,6 +15,8 @@ import {
   Loader2,
   LogOut,
   X,
+  ChevronLeft,
+  ChevronRight,
 } from "lucide-react";
 import { formatINR, formatTime12h, getTodayISO } from "@/lib/format";
 
@@ -51,7 +53,7 @@ function getDateWindow(centerISO: string) {
   const [y, m, d] = centerISO.split("-").map(Number);
   const base = new Date(y, (m || 1) - 1, d || 1);
   const result = [];
-  for (let offset = -2; offset <= 11; offset++) {
+  for (let offset = -3; offset <= 10; offset++) {
     const dt = new Date(base);
     dt.setDate(base.getDate() + offset);
     const iso = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, "0")}-${String(
@@ -68,12 +70,67 @@ function getDateWindow(centerISO: string) {
   return result;
 }
 
+function getMonthGrid(year: number, monthIndex: number) {
+  const firstDay = new Date(year, monthIndex, 1);
+  const startWeekday = firstDay.getDay(); // 0 = Sun
+  const daysInMonth = new Date(year, monthIndex + 1, 0).getDate();
+  const cells: ({ iso: string; dayNum: number } | null)[] = [];
+
+  for (let i = 0; i < startWeekday; i++) {
+    cells.push(null);
+  }
+  for (let day = 1; day <= daysInMonth; day++) {
+    const iso = `${year}-${String(monthIndex + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+    cells.push({ iso, dayNum: day });
+  }
+  return cells;
+}
+
 export default function BarberCalendarPage() {
   const router = useRouter();
   const todayISO = useMemo(() => getTodayISO(), []);
-  const dateStrip = useMemo(() => getDateWindow(todayISO), [todayISO]);
 
   const [selectedDate, setSelectedDate] = useState(todayISO);
+  const [monthPickerOpen, setMonthPickerOpen] = useState(false);
+  const [viewMonth, setViewMonth] = useState(() => {
+    const [y, m] = todayISO.split("-").map(Number);
+    return { year: y, month: (m || 1) - 1 };
+  });
+
+  const dateStrip = useMemo(() => getDateWindow(selectedDate), [selectedDate]);
+  const monthGrid = useMemo(
+    () => getMonthGrid(viewMonth.year, viewMonth.month),
+    [viewMonth.year, viewMonth.month]
+  );
+
+  function openOrToggleMonthPicker() {
+    if (!monthPickerOpen) {
+      const [y, m] = selectedDate.split("-").map(Number);
+      setViewMonth({ year: y, month: (m || 1) - 1 });
+    }
+    setMonthPickerOpen((v) => !v);
+  }
+
+  function shiftViewMonth(delta: number) {
+    setViewMonth((prev) => {
+      const dt = new Date(prev.year, prev.month + delta, 1);
+      return { year: dt.getFullYear(), month: dt.getMonth() };
+    });
+  }
+
+  function selectDateFromCalendar(iso: string) {
+    setSelectedDate(iso);
+    const [y, m] = iso.split("-").map(Number);
+    setViewMonth({ year: y, month: (m || 1) - 1 });
+    setMonthPickerOpen(false);
+  }
+
+  const viewMonthLabel = useMemo(() => {
+    const dt = new Date(viewMonth.year, viewMonth.month, 1);
+    return dt.toLocaleDateString("en-IN", { month: "long", year: "numeric" });
+  }, [viewMonth.year, viewMonth.month]);
+
+  const viewMonthPrefix = `${viewMonth.year}-${String(viewMonth.month + 1).padStart(2, "0")}`;
   const [statusFilter, setStatusFilter] = useState<"ALL" | "CONFIRMED" | "IN_PROGRESS" | "COMPLETED">("ALL");
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
@@ -222,9 +279,14 @@ export default function BarberCalendarPage() {
         <h1 className="text-3xl font-bold leading-tight tracking-tight text-[#141416] sm:text-4xl">
           Schedule in Your
           <span className="mt-1 flex items-center gap-2.5">
-            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#FF8B3D] to-[#F5B041] text-white shadow-sm">
+            <button
+              type="button"
+              onClick={openOrToggleMonthPicker}
+              aria-label="Open full month calendar"
+              className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-gradient-to-br from-[#FF8B3D] to-[#F5B041] text-white shadow-sm transition-transform hover:scale-105"
+            >
               <Calendar className="h-5 w-5" />
-            </span>
+            </button>
             Calendar
           </span>
         </h1>
@@ -247,11 +309,19 @@ export default function BarberCalendarPage() {
       <div className="no-scrollbar flex items-center gap-2.5 overflow-x-auto pb-1">
         <button
           type="button"
-          onClick={() => setSelectedDate(todayISO)}
-          className="inline-flex shrink-0 items-center gap-2.5 rounded-full border border-black/10 bg-white/65 px-4 py-2 text-xs font-semibold text-[#141416] backdrop-blur-md"
+          onClick={openOrToggleMonthPicker}
+          className={`inline-flex shrink-0 items-center gap-2.5 rounded-full border px-4 py-2 text-xs font-semibold backdrop-blur-md transition-all ${
+            monthPickerOpen
+              ? "border-[#FF7426] bg-[#FF7426] text-white orange-glow"
+              : "border-black/10 bg-white/65 text-[#141416] hover:bg-white"
+          }`}
         >
           {selectedDateObj.monthLong}
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-white">
+          <span
+            className={`flex h-7 w-7 items-center justify-center rounded-full ${
+              monthPickerOpen ? "bg-white/20 text-white" : "bg-white text-[#141416]"
+            }`}
+          >
             <Calendar className="h-3.5 w-3.5" />
           </span>
         </button>
@@ -299,16 +369,118 @@ export default function BarberCalendarPage() {
         ))}
       </div>
 
+      {/* Full Month Interactive Calendar (when Calendar icon/pill is clicked) */}
+      {monthPickerOpen && (
+        <div className="soft-card rounded-[28px] p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => shiftViewMonth(-1)}
+              aria-label="Previous month"
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F5F7] text-[#141416] hover:bg-[#E8E9EC]"
+            >
+              <ChevronLeft className="h-4.5 w-4.5" />
+            </button>
+
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold text-[#141416]">
+                {viewMonthLabel}
+              </span>
+              {(() => {
+                const monthTotal = Object.entries(data?.dateCounts || {}).reduce(
+                  (sum, [k, v]) => (k.startsWith(viewMonthPrefix) ? sum + v : sum),
+                  0
+                );
+                return monthTotal > 0 ? (
+                  <span className="rounded-full bg-[#FF7426]/12 px-2.5 py-0.5 text-[11px] font-bold text-[#FF7426]">
+                    {monthTotal}
+                  </span>
+                ) : null;
+              })()}
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => selectDateFromCalendar(todayISO)}
+                className="rounded-full bg-[#F4F5F7] px-3 py-1.5 text-[11px] font-bold text-[#141416] hover:bg-[#E8E9EC]"
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                onClick={() => shiftViewMonth(1)}
+                aria-label="Next month"
+                className="flex h-9 w-9 items-center justify-center rounded-full bg-[#F4F5F7] text-[#141416] hover:bg-[#E8E9EC]"
+              >
+                <ChevronRight className="h-4.5 w-4.5" />
+              </button>
+            </div>
+          </div>
+
+          {/* Weekday labels */}
+          <div className="mt-4 grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-[#8A8D93]">
+            {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((wd) => (
+              <div key={wd} className="py-1">
+                {wd}
+              </div>
+            ))}
+          </div>
+
+          {/* Day Grid */}
+          <div className="mt-1 grid grid-cols-7 gap-1">
+            {monthGrid.map((cell, idx) => {
+              if (!cell) {
+                return <div key={`empty-${idx}`} className="h-11" />;
+              }
+              const isSelected = selectedDate === cell.iso;
+              const isToday = todayISO === cell.iso;
+              const bookingCount = data?.dateCounts?.[cell.iso] || 0;
+
+              return (
+                <button
+                  key={cell.iso}
+                  type="button"
+                  onClick={() => selectDateFromCalendar(cell.iso)}
+                  className={`relative flex h-11 flex-col items-center justify-center rounded-2xl text-xs font-bold transition-all ${
+                    isSelected
+                      ? "bg-[#FF7426] text-white orange-glow"
+                      : isToday
+                      ? "bg-[#141416] text-white"
+                      : bookingCount > 0
+                      ? "bg-[#FFF4EC] text-[#141416] hover:bg-[#FFE8D6]"
+                      : "text-[#141416] hover:bg-[#F4F5F7]"
+                  }`}
+                >
+                  <span>{cell.dayNum}</span>
+                  {bookingCount > 0 && (
+                    <span
+                      className={`mt-0.5 h-1.5 w-1.5 rounded-full ${
+                        isSelected ? "bg-white" : "bg-[#FF7426]"
+                      }`}
+                    />
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Month & Capsule Date Strip (Matching Reference Screenshot) */}
       <div>
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-[#141416]">
+          <button
+            type="button"
+            onClick={openOrToggleMonthPicker}
+            className="text-base font-bold text-[#141416] hover:text-[#FF7426]"
+          >
             {selectedDateObj.monthYear}
-          </h2>
+          </button>
           {selectedDate !== todayISO && (
             <button
               type="button"
-              onClick={() => setSelectedDate(todayISO)}
+              onClick={() => selectDateFromCalendar(todayISO)}
               className="text-xs font-bold text-[#FF7426]"
             >
               Today
