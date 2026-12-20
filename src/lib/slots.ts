@@ -38,3 +38,27 @@ export function getBookedSlotSet(
   }
   return booked;
 }
+
+/**
+ * Checks whether a given date ("YYYY-MM-DD") and time ("HH:mm") is already in the past
+ * relative to the caller's timezone offset (Date.prototype.getTimezoneOffset(), default IST -330).
+ */
+export function isSlotInPast(
+  appointmentDate: string,
+  appointmentTime: string,
+  tzOffsetMinutes = -330
+): boolean {
+  const nowUtcMs = Date.now();
+  const localNow = new Date(nowUtcMs - tzOffsetMinutes * 60 * 1000);
+  const localYear = localNow.getUTCFullYear();
+  const localMonth = String(localNow.getUTCMonth() + 1).padStart(2, "0");
+  const localDay = String(localNow.getUTCDate()).padStart(2, "0");
+  const localTodayISO = `${localYear}-${localMonth}-${localDay}`;
+
+  if (appointmentDate < localTodayISO) return true;
+  if (appointmentDate > localTodayISO) return false;
+
+  const currentLocalMinutes =
+    localNow.getUTCHours() * 60 + localNow.getUTCMinutes();
+  return timeToMinutes(appointmentTime) <= currentLocalMinutes;
+}

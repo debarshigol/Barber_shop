@@ -32,12 +32,14 @@ export function CustomerHomeClient({
   const [searchQuery, setSearchQuery] = useState("");
   const [onlyAvailable, setOnlyAvailable] = useState(false);
   const [bookingBarber, setBookingBarber] = useState<BarberProfile | null>(null);
+  const [myBookingCount, setMyBookingCount] = useState(0);
 
   const refreshLatest = useCallback(async () => {
     try {
-      const [bRes, sRes] = await Promise.all([
+      const [bRes, sRes, mineRes] = await Promise.all([
         fetch("/api/barbers?all=true", { cache: "no-store" }),
         fetch("/api/settings", { cache: "no-store" }),
+        fetch("/api/bookings?mine=true", { cache: "no-store" }),
       ]);
       if (bRes.ok) {
         const bData = await bRes.json();
@@ -52,6 +54,12 @@ export function CustomerHomeClient({
       if (sRes.ok) {
         const sData = await sRes.json();
         if (sData.settings) setSettings(sData.settings);
+      }
+      if (mineRes.ok) {
+        const mData = await mineRes.json();
+        setMyBookingCount(Array.isArray(mData.bookings) ? mData.bookings.length : 0);
+      } else {
+        setMyBookingCount(0);
       }
     } catch {
       // keep existing state on offline/network glitch
@@ -113,6 +121,11 @@ export function CustomerHomeClient({
             >
               <QrCode className="h-4 w-4 text-[#FF7426]" />
               Tickets
+              {myBookingCount > 0 && (
+                <span className="ml-0.5 flex h-5 min-w-5 items-center justify-center rounded-full bg-[#FF7426] px-1.5 text-[10px] font-bold text-white">
+                  {myBookingCount}
+                </span>
+              )}
             </Link>
             <Link
               href="/barber"
@@ -286,7 +299,10 @@ export function CustomerHomeClient({
         <BookingSheet
           barber={bookingBarber}
           settings={settings}
-          onClose={() => setBookingBarber(null)}
+          onClose={() => {
+            setBookingBarber(null);
+            refreshLatest();
+          }}
         />
       )}
 

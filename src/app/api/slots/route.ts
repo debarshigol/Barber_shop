@@ -1,12 +1,19 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { generateTimeSlots, getBookedSlotSet } from "@/lib/slots";
+import { generateTimeSlots, getBookedSlotSet, isSlotInPast } from "@/lib/slots";
+
+export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
     const barberId = searchParams.get("barberId");
     const date = searchParams.get("date");
+    const tzParam = searchParams.get("tzOffset");
+    const tzOffsetMinutes =
+      tzParam !== null && !Number.isNaN(Number(tzParam))
+        ? Number(tzParam)
+        : -330;
 
     if (!barberId || !date) {
       return NextResponse.json(
@@ -38,12 +45,21 @@ export async function GET(request: Request) {
     const allSlots = generateTimeSlots(openTime, closeTime, interval);
     const bookedSet = getBookedSlotSet(existing, interval);
 
-    const slots = allSlots.map((time) => ({
-      time,
-      available: !bookedSet.has(time),
-    }));
+    const slots = allSlots.map((time) => {
+      const isPast = isSlotInPast(date, time, tzOffsetMinutes);
+      const isBooked = bookedSet.has(time);
+      return {
+        time,
+        isPast,
+        isBooked,
+        available: !isPast && !isBooked,
+      };
+    });
 
-    return NextResponse.json({ slots, openTime, closeTime, interval });
+    return NextResponse.json(
+      { slots, openTime, closeTime, interval },
+      { headers: { "Cache-Control": "no-store, max-age=0" } }
+    );
   } catch (err) {
     console.error("GET /api/slots error:", err);
     return NextResponse.json({ error: "Failed to fetch slots." }, { status: 500 });

@@ -10,7 +10,7 @@ import {
   setCustomerSessionCookie,
 } from "@/lib/auth";
 import { generateBookingCode } from "@/lib/format";
-import { getBookedSlotSet } from "@/lib/slots";
+import { getBookedSlotSet, isSlotInPast } from "@/lib/slots";
 import { dispatchBookingWhatsAppNotifications } from "@/lib/whatsapp";
 
 export const dynamic = "force-dynamic";
@@ -29,6 +29,7 @@ const createBookingSchema = z.object({
   notes: z.string().max(400).optional().default(""),
   razorpayPaymentId: z.string().optional().default(""),
   razorpayOrderId: z.string().optional().default(""),
+  tzOffsetMinutes: z.coerce.number().int().min(-840).max(840).optional(),
 });
 
 export async function GET(request: Request) {
@@ -184,7 +185,21 @@ export async function POST(request: Request) {
       );
     }
 
-    // 2. Check slot conflict
+    // 2. Reject past slots based on user's local system time
+    if (
+      isSlotInPast(
+        data.appointmentDate,
+        data.appointmentTime,
+        data.tzOffsetMinutes ?? -330
+      )
+    ) {
+      return NextResponse.json(
+        { error: "This time slot has already passed. Please select a future slot." },
+        { status: 400 }
+      );
+    }
+
+    // 3. Check slot conflict
     const slotInterval = settings?.slotMinutes || 30;
     const bookedSet = getBookedSlotSet(existingDayBookings, slotInterval);
     if (bookedSet.has(data.appointmentTime)) {

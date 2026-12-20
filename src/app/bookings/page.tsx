@@ -1,12 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Phone,
   ArrowLeft,
   Loader2,
-  QrCode,
   LogOut,
   Scissors,
 } from "lucide-react";
@@ -16,6 +16,7 @@ import { QrTicketCard } from "@/components/QrTicketCard";
 import { CustomerBottomNav } from "@/components/CustomerBottomNav";
 
 export default function CustomerBookingsPage() {
+  const router = useRouter();
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [signedInPhone, setSignedInPhone] = useState<string | null>(null);
   const [phoneInput, setPhoneInput] = useState("");
@@ -30,42 +31,47 @@ export default function CustomerBookingsPage() {
       if (res.status === 401) {
         setSignedInPhone(null);
         setTickets([]);
+        setCheckingAuth(false);
         return;
       }
       if (res.ok) {
         const data = await res.json();
+        const rawBookings: BookingRecord[] = data.bookings || [];
+        // No empty "No bookings yet" screen — send directly to Home to make a booking
+        if (rawBookings.length === 0) {
+          router.replace("/");
+          return;
+        }
         setSignedInPhone(data.customerPhone || null);
-        const mapped: SavedPhoneTicket[] = (data.bookings || []).map(
-          (b: BookingRecord) => ({
-            id: b.id,
-            bookingCode: b.bookingCode,
-            qrToken: b.qrToken || b.bookingCode,
-            shopName: data.shopName || "Blade & Crown",
-            shopAddress: data.shopAddress || "",
-            customerName: b.customerName,
-            customerPhone: b.customerPhone,
-            barberName: b.barber.name,
-            barberRole: b.barber.role,
-            barberPhoto: b.barber.photoUrl,
-            services: b.services,
-            appointmentDate: b.appointmentDate,
-            appointmentTime: b.appointmentTime,
-            totalAmount: b.totalAmount,
-            paidAmount: b.paidAmount,
-            paymentStatus: b.paymentStatus,
-            paymentMode: b.paymentMode,
-            status: b.status,
-            waMeUrl: b.whatsappLogs?.[0]?.waMeUrl,
-            savedAt: b.createdAt,
-          })
-        );
+        const mapped: SavedPhoneTicket[] = rawBookings.map((b) => ({
+          id: b.id,
+          bookingCode: b.bookingCode,
+          qrToken: b.qrToken || b.bookingCode,
+          shopName: data.shopName || "Blade & Crown",
+          shopAddress: data.shopAddress || "",
+          customerName: b.customerName,
+          customerPhone: b.customerPhone,
+          barberName: b.barber.name,
+          barberRole: b.barber.role,
+          barberPhoto: b.barber.photoUrl,
+          services: b.services,
+          appointmentDate: b.appointmentDate,
+          appointmentTime: b.appointmentTime,
+          totalAmount: b.totalAmount,
+          paidAmount: b.paidAmount,
+          paymentStatus: b.paymentStatus,
+          paymentMode: b.paymentMode,
+          status: b.status,
+          waMeUrl: b.whatsappLogs?.[0]?.waMeUrl,
+          savedAt: b.createdAt,
+        }));
         setTickets(mapped);
+        setCheckingAuth(false);
       }
     } finally {
       setLoading(false);
-      setCheckingAuth(false);
     }
-  }, []);
+  }, [router]);
 
   useEffect(() => {
     loadMyTickets();
@@ -91,7 +97,9 @@ export default function CustomerBookingsPage() {
         setError(data.error || "Sign in failed.");
         return;
       }
-      await loadMyTickets();
+      // Redirect immediately to home page after entering phone number
+      router.push("/");
+      router.refresh();
     } catch {
       setError("Network error.");
     } finally {
@@ -153,7 +161,6 @@ export default function CustomerBookingsPage() {
             Loading...
           </div>
         ) : !signedInPhone ? (
-          /* Phone-Only Customer Login */
           <div className="mx-auto mt-10 max-w-sm">
             <form
               onSubmit={handlePhoneLogin}
@@ -197,34 +204,16 @@ export default function CustomerBookingsPage() {
                 {loading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
                 ) : (
-                  "View My Bookings"
+                  "Continue"
                 )}
               </button>
             </form>
           </div>
         ) : (
-          /* Strictly Isolated Tickets for Signed-In Phone */
-          <div className="mt-6">
-            {tickets.length === 0 ? (
-              <div className="soft-card rounded-[28px] p-10 text-center">
-                <QrCode className="mx-auto h-10 w-10 text-[#C4C6CC]" />
-                <p className="mt-3 text-sm font-bold text-[#141416]">
-                  No Bookings Yet
-                </p>
-                <Link
-                  href="/"
-                  className="mt-4 inline-block rounded-full bg-[#FF7426] px-6 py-2.5 text-xs font-bold text-white"
-                >
-                  Book Appointment
-                </Link>
-              </div>
-            ) : (
-              <div className="grid gap-5 sm:grid-cols-2">
-                {tickets.map((ticket) => (
-                  <QrTicketCard key={ticket.id} ticket={ticket} compact />
-                ))}
-              </div>
-            )}
+          <div className="mt-6 grid gap-5 sm:grid-cols-2">
+            {tickets.map((ticket) => (
+              <QrTicketCard key={ticket.id} ticket={ticket} compact />
+            ))}
           </div>
         )}
       </div>

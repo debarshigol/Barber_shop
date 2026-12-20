@@ -19,8 +19,10 @@ import {
   formatINR,
   formatTime12h,
   formatDisplayDate,
+  getTodayISO,
   getUpcomingDates,
 } from "@/lib/format";
+import { timeToMinutes } from "@/lib/slots";
 import type { SavedPhoneTicket } from "@/lib/tickets";
 import { QrTicketCard } from "./QrTicketCard";
 
@@ -33,6 +35,8 @@ interface BookingSheetProps {
 interface SlotItem {
   time: string;
   available: boolean;
+  isPast?: boolean;
+  isBooked?: boolean;
 }
 
 export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
@@ -49,6 +53,38 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
   const [slots, setSlots] = useState<SlotItem[]>([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedTime, setSelectedTime] = useState<string>("");
+  const [clockTick, setClockTick] = useState<number>(() => Date.now());
+
+  // Keep local system time fresh every 30s so elapsed slots gray out in real time
+  useEffect(() => {
+    const id = window.setInterval(() => setClockTick(Date.now()), 30000);
+    return () => window.clearInterval(id);
+  }, []);
+
+  const computedSlots = useMemo(() => {
+    const now = new Date(clockTick);
+    const today = getTodayISO();
+    const nowMins = now.getHours() * 60 + now.getMinutes();
+
+    return slots.map((slot) => {
+      const passedLocally =
+        selectedDate < today ||
+        (selectedDate === today && timeToMinutes(slot.time) <= nowMins);
+      const isPast = Boolean(slot.isPast) || passedLocally;
+      const available = slot.available && !isPast;
+      return { ...slot, isPast, available };
+    });
+  }, [slots, selectedDate, clockTick]);
+
+  // If the currently selected time becomes past/unavailable, clear or switch to next valid slot
+  useEffect(() => {
+    if (!selectedTime) return;
+    const match = computedSlots.find((s) => s.time === selectedTime);
+    if (match && !match.available) {
+      const nextOpen = computedSlots.find((s) => s.available);
+      setSelectedTime(nextOpen ? nextOpen.time : "");
+    }
+  }, [computedSlots, selectedTime]);
 
   // Checkout state
   const [customerName, setCustomerName] = useState("");
@@ -121,13 +157,24 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
       setLoadingSlots(true);
       setSelectedTime("");
       try {
+        const tzOffset = new Date().getTimezoneOffset();
         const res = await fetch(
-          `/api/slots?barberId=${encodeURIComponent(barber.id)}&date=${encodeURIComponent(selectedDate)}`
+          `/api/slots?barberId=${encodeURIComponent(barber.id)}&date=${encodeURIComponent(selectedDate)}&tzOffset=${tzOffset}`,
+          { cache: "no-store" }
         );
         const data = await res.json();
         if (!cancelled && Array.isArray(data.slots)) {
           setSlots(data.slots);
-          const firstOpen = data.slots.find((s: SlotItem) => s.available);
+          const now = new Date();
+          const today = getTodayISO();
+          const nowMins = now.getHours() * 60 + now.getMinutes();
+          const firstOpen = data.slots.find((s: SlotItem) => {
+            const isPast =
+              Boolean(s.isPast) ||
+              selectedDate < today ||
+              (selectedDate === today && timeToMinutes(s.time) <= nowMins);
+            return s.available && !isPast;
+          });
           if (firstOpen) setSelectedTime(firstOpen.time);
         }
       } catch {
@@ -170,6 +217,7 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
           paymentMode: paymentType === "PAY_AT_SHOP" ? "CASH" : paymentMode,
           customPaidAmount: paymentType === "PARTIAL" ? payableNow : undefined,
           razorpayPaymentId: simulatedRzpPaymentId,
+          tzOffsetMinutes: new Date().getTimezoneOffset(),
         }),
       });
       const data = await res.json();
@@ -389,7 +437,7 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
                         </div>
                       ) : (
                         <div className="no-scrollbar mt-3 flex gap-2 overflow-x-auto pb-1">
-                          {slots.map((slot) => {
+                          {computedSlots.map((slot) => {
                             const active = selectedTime === slot.time;
                             return (
                               <button
@@ -399,7 +447,7 @@ export function BookingSheet({ barber, settings, onClose }: BookingSheetProps) {
                                 onClick={() => setSelectedTime(slot.time)}
                                 className={`shrink-0 rounded-full px-4 py-2.5 text-xs font-semibold transition-all ${
                                   !slot.available
-                                    ? "cursor-not-allowed bg-[#F6F6F7] text-[#C8CACF] line-through"
+                                    ? "cursor-not-allowed bg-[#EEEEF0] text-[#B8BBC2] line-through opacity-70"
                                     : active
                                     ? "bg-[#FF7426] text-white orange-glow"
                                     : "bg-[#F6F6F7] text-[#141416] hover:bg-[#ECECEE]"
