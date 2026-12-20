@@ -26,7 +26,7 @@ run("npx prisma generate");
 
 if (dbUrl && (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://"))) {
   console.log("PostgreSQL DATABASE_URL detected — syncing schema & seeding...");
-  run("npx prisma db push --skip-generate");
+  run("npx prisma db push --skip-generate --accept-data-loss");
   run("npx tsx prisma/seed.ts");
 } else {
   console.log("Skipping prisma db push/seed during build (no PostgreSQL DATABASE_URL set yet).");
